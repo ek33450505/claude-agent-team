@@ -157,7 +157,7 @@ class UsageAccumulator:
             previous = self._seen.get(mid)
             stamp = previous[5] if previous else None
             if stamp is None:
-                stamp = _clean(obj.get("timestamp"), _TIMESTAMP_MAX_CHARS)
+                stamp = _clean(obj.get("timestamp"), _TIMESTAMP_MAX_CHARS) or None  # "" is null
             self._seen[mid] = key + (stamp,)
         else:
             self._seen[key] = self._seen.get(key, 0) + 1
