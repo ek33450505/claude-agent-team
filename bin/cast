@@ -2759,8 +2759,10 @@ PYEOF
     #
     # Root cause fixed here: not every qualifying row is a maxTurns cap hit.
     # A measured sample found 423/432 rows carry a populated `response` ending
-    # in a plan SESSION LIMIT message ("You've hit your session limit ..."),
-    # not a mid-sentence cutoff — the "scope dispatches to fit the cap" advice
+    # in a plan 5-hour (session) limit message, not a mid-sentence cutoff. Both
+    # forms are matched: "You've hit your session limit ..." and, from Claude
+    # Code 2.1.312, "You've hit your 5-hour limit ..." (the full phrase, since a
+    # report can merely mention "5-hour limit") — the "scope dispatches to fit the cap" advice
     # is inert against that cause. Classify by `response` content (markers per
     # scripts/cast-abandon-stale-runs.py: NO_RESPONSE_MARKER_LIKE = '[NO
     # RESPONSE%', PARTIAL_PREFIX = '[PARTIAL — recovered from transcript;
@@ -2770,7 +2772,7 @@ PYEOF
       "SELECT \
          CASE \
            WHEN response IS NULL OR TRIM(response)='' OR response LIKE '[NO RESPONSE%' THEN 'no_output' \
-           WHEN response LIKE '%session limit%' THEN 'session_limit' \
+           WHEN response LIKE '%session limit%' OR response LIKE '%hit your 5-hour limit%' THEN 'session_limit' \
            WHEN response LIKE '[PARTIAL%' THEN 'partial' \
            ELSE 'completed' \
          END, \
@@ -2827,7 +2829,7 @@ PYEOF
       fi
       if [ "$_st_c_session_limit" -gt 0 ]; then
         printf "    %-15s %-6d %s\n" "session_limit" "$_st_c_session_limit" \
-          "hit the plan session limit — NOT a turn-cap issue; narrowing dispatch scope will not help"
+          "hit the plan 5-hour (session) limit — NOT a turn-cap issue; narrowing dispatch scope will not help"
         while IFS='|' read -r _ag _cnt; do
           [ -z "$_ag" ] && continue
           printf "        %-20s %d\n" "$_ag" "$_cnt"
