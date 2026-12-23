@@ -1383,3 +1383,35 @@ PYEOF
   run grep -c "UNMANAGED file in ~/.claude/scripts: zz-symlink-leftover.sh" "$BATS_TEST_TMPDIR/sl.out"
   [ "$output" = "1" ]
 }
+
+# =============================================================================
+# Settings merge: saved modelSettings, visible warnings, retired recost script
+# =============================================================================
+
+@test "Install: saved modelSettings survive and the retired recost script is removed" {
+  mkdir -p "$HOME/.claude/scripts"
+  echo '{"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}}' > "$HOME/.claude/settings.json"
+  echo stale > "$HOME/.claude/scripts/cast-recost-agent-runs.py"
+
+  run run_install
+  assert_success
+  assert_output --partial "[cast-merge-settings] merged "
+  assert_output --partial "Settings merged from fragments"
+  refute_output --partial "[cast-merge-settings] WARNING"
+  [ ! -e "$HOME/.claude/scripts/cast-recost-agent-runs.py" ]
+  run python3 -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+print(d["modelSettings"]["claude-opus-5-5"]["effortLevel"])' "$HOME/.claude/settings.json"
+  assert_output "high"
+}
+
+@test "Install: malformed saved modelSettings prints a visible warning and install succeeds" {
+  mkdir -p "$HOME/.claude"
+  echo '{"modelSettings": "high"}' > "$HOME/.claude/settings.json"
+
+  run run_install
+  assert_success
+  assert_output --partial "[cast-merge-settings] WARNING"
+  assert_output --partial "[cast-merge-settings] merged "
+  assert_output --partial "Settings merged from fragments"
+}

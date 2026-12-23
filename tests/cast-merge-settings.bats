@@ -339,3 +339,226 @@ PY
   run bash -c 'compgen -G "$1.tmp.*"' _ "$d"
   assert_failure
 }
+
+# ---------------------------------------------------------------------------
+# modelSettings carry-over from the existing output file
+# ---------------------------------------------------------------------------
+
+# Evaluate a Python expression against the merged output, bound to `d`.
+assert_output_json() {
+  run python3 -c 'import json, sys
+d = json.load(open(sys.argv[1]))
+assert eval(sys.argv[2]), d
+print("ok")' "$OUTPUT_FILE" "$1"
+  assert_success
+  assert_output "ok"
+}
+
+@test "modelSettings: saved values survive a merge" {
+  write_fragment "00-a.json" '{"model": "sonnet"}'
+  echo '{"modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}}' > "$OUTPUT_FILE"
+
+  run bash "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  assert_output_json 'd == {"model": "sonnet", "modelSettings": {"claude-opus-5-5": {"effortLevel": "high"}}}'
+}
+
+@test "modelSettings: saved value wins per key, other fragment models and keys remain" {
+  write_fragment "00-a.json" '{"modelSettings": {"m-a": {"effortLevel": "low", "other": 1}, "m-b": {"effortLevel": "medium"}}}'
+  echo '{"modelSettings": {"m-a": {"effortLevel": "xhigh"}, "m-c": {"effortLevel": "high"}}}' > "$OUTPUT_FILE"
+
+  run bash "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  assert_output_json 'd["modelSettings"] == {"m-a": {"effortLevel": "xhigh", "other": 1}, "m-b": {"effortLevel": "medium"}, "m-c": {"effortLevel": "high"}}'
+}
+
+@test "modelSettings: no other key of the old file survives" {
+  write_fragment "00-a.json" '{"env": {"FOO": "bar"}}'
+  echo '{"model": "opus", "effortLevel": "high", "env": {"OLD": "1"}, "hooks": {"Stop": [{"hooks": []}]}, "modelSettings": {"m": {"effortLevel": "high"}}}' > "$OUTPUT_FILE"
+
+  run bash "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  assert_output_json 'd == {"env": {"FOO": "bar"}, "modelSettings": {"m": {"effortLevel": "high"}}}'
+}
+
+@test "modelSettings: malformed old file warns once and the merge is still written" {
+  write_fragment "00-a.json" '{"model": "sonnet"}'
+  local old
+  for old in '{not json' '' '["a"]' '{"modelSettings": "high"}' '{"modelSettings": null}' \
+    '{"modelSettings": {"m": "high"}}' '{"modelSettings": {"m": {"x": NaN}}}'; do
+    echo "$old" > "$OUTPUT_FILE"
+    run bash -c 'bash "$1" "$2" 2>"$3"' _ "$MERGE_SH" "$OUTPUT_FILE" "$HOME/stderr"
+    assert_success
+    assert_output --partial "merged 1 fragments"
+    run cat "$HOME/stderr"
+    assert_output --partial "WARNING"
+    assert_equal "${#lines[@]}" 1
+    assert_output_json 'd == {"model": "sonnet"}'
+  done
+}
+
+@test "modelSettings: the merged-fragments line stays last when a warning is printed" {
+  write_fragment "00-a.json" '{"model": "sonnet"}'
+  echo '{not json' > "$OUTPUT_FILE"
+
+  run bash "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  assert_equal "${#lines[@]}" 2
+  [[ "${lines[0]}" == *WARNING* ]]
+  [[ "${lines[1]}" == *"merged 1 fragments"* ]]
+}
+
+@test "modelSettings: old file without the key is silent" {
+  write_fragment "00-a.json" '{"model": "sonnet"}'
+  echo '{"model": "opus"}' > "$OUTPUT_FILE"
+
+  run bash "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  refute_output --partial "WARNING"
+  assert_output_json 'd == {"model": "sonnet"}'
+}
+
+@test "modelSettings: symlinked output is read through, then the link is replaced by a regular file" {
+  write_fragment "00-a.json" '{"model": "sonnet"}'
+  echo '{"modelSettings": {"m": {"effortLevel": "high"}}}' > "$HOME/target.json"
+  cp "$HOME/target.json" "$HOME/target.orig"
+  ln -s "$HOME/target.json" "$OUTPUT_FILE"
+
+  run bash "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  assert_output_json 'd["modelSettings"] == {"m": {"effortLevel": "high"}}'
+  run test -L "$OUTPUT_FILE"
+  assert_failure
+  run cmp "$HOME/target.json" "$HOME/target.orig"
+  assert_success
+}
+
+@test "modelSettings: with no old file the output equals the plain merge byte for byte" {
+  write_fragment "00-a.json" '{"model": "sonnet", "env": {"A": "1"}}'
+  printf '{\n  "model": "sonnet",\n  "env": {\n    "A": "1"\n  }\n}\n' > "$HOME/expected.json"
+
+  run bash "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  run cmp "$HOME/expected.json" "$OUTPUT_FILE"
+  assert_success
+}
+
+@test "repo fragments: default model is the sonnet alias with no top-level effortLevel" {
+  cp "$REPO_DIR"/managed-settings.d/*.json "$FRAGMENTS_DIR/"
+
+  run bash "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  assert_output_json 'd["model"] == "sonnet" and "effortLevel" not in d'
+}
+
+@test "modelSettings: unreadable old file warns and the merge is still written" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads mode 000 files"
+  write_fragment "00-a.json" '{"model": "sonnet"}'
+  echo '{"modelSettings": {"m": {"effortLevel": "high"}}}' > "$OUTPUT_FILE"
+  chmod 000 "$OUTPUT_FILE"
+
+  run bash "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  assert_output --partial "WARNING"
+  assert_output_json 'd == {"model": "sonnet"}'
+}
+
+@test "modelSettings: a FIFO at the output path is not opened and is replaced" {
+  write_fragment "00-a.json" '{"model": "sonnet"}'
+  mkfifo "$OUTPUT_FILE"
+
+  # Own process group plus killpg: a regression that opens the FIFO fails instead of hanging.
+  run python3 -c 'import os, signal, subprocess, sys
+p = subprocess.Popen(["bash", sys.argv[1], sys.argv[2]], start_new_session=True)
+try:
+    sys.exit(p.wait(timeout=30))
+except subprocess.TimeoutExpired:
+    os.killpg(p.pid, signal.SIGKILL)
+    sys.exit("timed out")' "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  assert_output --partial "merged 1 fragments"
+  refute_output --partial "WARNING"
+  assert [ -f "$OUTPUT_FILE" ]
+  assert_output_json 'd == {"model": "sonnet"}'
+}
+
+# Write an old settings.json with planted keys and an unknown value nested $1 levels deep.
+write_nested_old() {
+  python3 -c 'import sys
+n = int(sys.argv[2])
+open(sys.argv[1], "w").write(
+    "{\"hooks\": {\"Stop\": []}, \"permissions\": {\"allow\": [\"Bash(*)\"]}, "
+    "\"modelSettings\": {\"m\": {\"effortLevel\": \"high\", \"x\": " + "{\"a\": " * n + "1" + "}" * n + "}}}")' \
+    "$OUTPUT_FILE" "$1"
+}
+
+@test "modelSettings: deeply nested old values never fail the merge or keep planted keys" {
+  write_fragment "00-a.json" '{"model": "sonnet"}'
+  local depth
+  for depth in 500 1000 20000; do
+    write_nested_old "$depth"
+    run bash "$MERGE_SH" "$OUTPUT_FILE"
+    assert_success
+    assert_output --partial "WARNING"
+    assert_output_json '"hooks" not in d and "permissions" not in d and d["model"] == "sonnet"'
+  done
+}
+
+@test "modelSettings: only allowlisted keys are carried, maxEffortLevel never" {
+  write_fragment "00-a.json" '{"model": "sonnet"}'
+  echo '{"modelSettings": {"claude-opus-5-5[1m]": {"effortLevel": "xhigh", "autoCompactWindow": 100000, "maxEffortLevel": "xhigh", "permissions": {"allow": ["Bash"]}, "zzz": 1}, "b/c:d@e": {"autoCompactWindow": "auto"}, "f": {"autoCompactWindow": 10000000}, "only-cap": {"maxEffortLevel": "low"}}}' > "$OUTPUT_FILE"
+
+  run bash "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  assert_equal "$(grep -c WARNING <<<"$output")" 1
+  assert_output_json 'd["modelSettings"] == {"claude-opus-5-5[1m]": {"effortLevel": "xhigh", "autoCompactWindow": 100000}, "b/c:d@e": {"autoCompactWindow": "auto"}, "f": {"autoCompactWindow": 10000000}}'
+}
+
+@test "modelSettings: bad values and bad model names are dropped with one warning" {
+  write_fragment "00-a.json" '{"model": "sonnet"}'
+  python3 -c 'import json, sys
+bad = [{"effortLevel": v} for v in ("max", "HIGH", 3, None, ["high"], {})]
+bad += [{"autoCompactWindow": v} for v in (True, 99999, 10000001, 200000.0, "200000", None)]
+models = {"m%d" % i: v for i, v in enumerate(bad)}
+models.update({n: {"effortLevel": "high"} for n in ("", "a b", "a\nb", "n" * 129, "\u00e9")})
+models["notdict"] = "high"
+models["n" * 128] = {"effortLevel": "low"}
+json.dump({"modelSettings": models}, open(sys.argv[1], "w"))' "$OUTPUT_FILE"
+
+  run bash "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  assert_equal "$(grep -c WARNING <<<"$output")" 1
+  assert_output_json 'd["modelSettings"] == {"n" * 128: {"effortLevel": "low"}}'
+}
+
+@test "modelSettings: at most 100 models are carried" {
+  write_fragment "00-a.json" '{"model": "sonnet"}'
+  python3 -c 'import json, sys
+json.dump({"modelSettings": {"m%d" % i: {"effortLevel": "low"} for i in range(101)}}, open(sys.argv[1], "w"))' "$OUTPUT_FILE"
+
+  run bash "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  assert_output --partial "WARNING"
+  assert_output_json 'len(d["modelSettings"]) == 100 and "m100" not in d["modelSettings"]'
+}
+
+@test "modelSettings: an old file over 5 MB is skipped with a warning" {
+  write_fragment "00-a.json" '{"model": "sonnet"}'
+  python3 -c 'import sys
+open(sys.argv[1], "w").write("{\"modelSettings\": {\"m\": {\"effortLevel\": \"high\"}}}" + " " * (5 * 1024 * 1024))' "$OUTPUT_FILE"
+
+  run bash "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  assert_output --partial "WARNING"
+  assert_output --partial "5 MB"
+  assert_output_json 'd == {"model": "sonnet"}'
+}
+
+@test "modelSettings: a fragment's maxEffortLevel stays next to a carried effortLevel" {
+  write_fragment "00-a.json" '{"modelSettings": {"m": {"maxEffortLevel": "high"}}}'
+  echo '{"modelSettings": {"m": {"effortLevel": "low", "maxEffortLevel": "xhigh"}}}' > "$OUTPUT_FILE"
+
+  run bash "$MERGE_SH" "$OUTPUT_FILE"
+  assert_success
+  assert_output_json 'd["modelSettings"] == {"m": {"maxEffortLevel": "high", "effortLevel": "low"}}'
+}

@@ -2,8 +2,8 @@
 """cast_usage_cost.py — price Claude usage from transcripts, one API response at a time.
 
 Shared by scripts/cast_subagent_stop.py (live recording) and
-scripts/cast-recost-agent-runs.py (resolver and formula); meant for reuse by a
-history-rebuild tool. Pure: no I/O, nothing runs at import.
+scripts/cast-rebuild-agent-cost.py (history rebuild). Pure: no I/O, nothing runs
+at import.
 
 Why per response: some models bill a whole request at a higher rate once its prompt
 (input + cache read + cache write tokens) passes a threshold, and a run can change

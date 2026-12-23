@@ -13,7 +13,7 @@
   <a href="https://github.com/ek33450505/claude-agent-team/actions/workflows/bats-ci.yml"><img src="https://github.com/ek33450505/claude-agent-team/actions/workflows/bats-ci.yml/badge.svg" alt="BATS Tests"></a>
   <img src="https://img.shields.io/badge/version-10.9.2-blue" alt="Version">
   <img src="https://img.shields.io/badge/agents-27-green" alt="Agents">
-  <img src="https://img.shields.io/badge/tests-4924-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-4943-brightgreen" alt="Tests">
   <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="License">
   <img src="https://img.shields.io/badge/Claude_Code-plugin-blueviolet" alt="Claude Code plugin">
 </p>
@@ -296,7 +296,7 @@ archives and promotes memories, and a memory recalled often decays more slowly t
 
 ## Testing
 
-<!-- CAST_TEST_FILE_COUNT -->265<!-- /CAST_TEST_FILE_COUNT --> BATS test files (<!-- CAST_TEST_COUNT -->4924<!-- /CAST_TEST_COUNT --> test cases) cover hooks, migrations,
+<!-- CAST_TEST_FILE_COUNT -->265<!-- /CAST_TEST_FILE_COUNT --> BATS test files (<!-- CAST_TEST_COUNT -->4943<!-- /CAST_TEST_COUNT --> test cases) cover hooks, migrations,
 guard logic, event emission and memory persistence, including tests that prove destructive operations
 **refuse**.
 
@@ -319,7 +319,7 @@ failures (missed bugs, false `DONE`s, ignored scope), with three-outcome graders
 ## Cost, measured honestly
 
 `cast cost` attributes tokens and dollars per task, branch and agent, and model tiering keeps review-class
-work off the expensive tier. The main-loop model defaults to `claude-sonnet-5`. Workflow, Explore, Plan
+work off the expensive tier. The main-loop model defaults to the `sonnet` alias. Workflow, Explore, Plan
 and general-purpose subagents **inherit whatever model drives the main loop**, so that one setting keeps the
 largest recorded cost driver off Opus by default.
 

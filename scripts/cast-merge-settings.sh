@@ -4,6 +4,15 @@
 # deep-merges them (hooks arrays concatenated, all other keys merged), and writes the
 # result to ~/.claude/settings.json (or the path given as $1).
 #
+# One key is carried over from an existing output file: "modelSettings", where
+# Claude Code saves per-model levels (/effort, /model) and /autocompact windows.
+# It is rebuilt from an allowlist, never copied: only effortLevel and
+# autoCompactWindow, for at most 100 well-formed model names. maxEffortLevel is a
+# policy cap and comes from fragments only. A carried value wins over a fragment's.
+# Nothing else from the old file survives, and nothing in it can fail the merge:
+# anything unreadable, oversized (over 5 MB), malformed or dropped prints one
+# WARNING to stderr and the merge is written without it.
+#
 # Usage:
 #   cast-merge-settings.sh [output_path]
 #
@@ -54,8 +63,10 @@ PYEOF
 done
 
 # Deep-merge fragments using Python
-MERGED=$(python3 -I - "${FRAGMENTS[@]}" <<'PYEOF'
+MERGED=$(python3 -I - "$OUTPUT" "${FRAGMENTS[@]}" <<'PYEOF'
 import json
+import os
+import re
 import sys
 
 def merge(base, override):
@@ -89,12 +100,74 @@ def merge(base, override):
             result[key] = val
     return result
 
-files = sys.argv[1:]
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh")
+MODEL_NAME = re.compile(r"[A-Za-z0-9._:/@\[\]-]{1,128}")
+MAX_MODELS = 100
+MAX_OLD_BYTES = 5 * 1024 * 1024
+
+def warn(message):
+    print(f"[cast-merge-settings] WARNING: {message}", file=sys.stderr)
+
+def allowed_values(values):
+    """Return only the keys of one model entry that may be carried over."""
+    kept = {}
+    if values.get("effortLevel") in EFFORT_LEVELS:
+        kept["effortLevel"] = values["effortLevel"]
+    window = values.get("autoCompactWindow")
+    if window == "auto" or (type(window) is int and 100000 <= window <= 10000000):
+        kept["autoCompactWindow"] = window
+    return kept
+
+def saved_model_settings(path):
+    """Return the existing output file's allowlisted modelSettings; never raises Exception."""
+    try:
+        # isfile first: opening a FIFO would block.
+        if not os.path.isfile(path):
+            return {}
+        if os.path.getsize(path) > MAX_OLD_BYTES:
+            raise ValueError("file is larger than 5 MB")
+        with open(path, encoding="utf-8-sig") as f:
+            old = json.load(f)
+        if not isinstance(old, dict):
+            raise ValueError("top level is not an object")
+        if "modelSettings" not in old:
+            return {}
+        saved = old["modelSettings"]
+        if not isinstance(saved, dict):
+            raise ValueError("modelSettings is not an object")
+        carried, dropped = {}, False
+        for name, values in saved.items():
+            if not (MODEL_NAME.fullmatch(name) and isinstance(values, dict)):
+                dropped = True
+                continue
+            kept = allowed_values(values)
+            dropped = dropped or len(kept) != len(values)
+            if kept and len(carried) < MAX_MODELS:
+                carried[name] = kept
+            elif kept:
+                dropped = True
+        if dropped:
+            warn(f"some saved modelSettings were not carried over from {path}")
+        return carried
+    except Exception as exc:
+        warn(f"saved modelSettings not carried over from {path}: {type(exc).__name__}: {exc}")
+        return {}
+
+output, files = sys.argv[1], sys.argv[2:]
 combined = {}
 for fpath in files:
     with open(fpath) as f:
         fragment = json.load(f)
     combined = merge(combined, fragment)
+
+saved = saved_model_settings(output)
+if saved:
+    models = combined.get("modelSettings")
+    models = dict(models) if isinstance(models, dict) else {}
+    for name, values in saved.items():
+        base = models.get(name)
+        models[name] = {**base, **values} if isinstance(base, dict) else values
+    combined["modelSettings"] = models
 
 print(json.dumps(combined, indent=2))
 PYEOF
