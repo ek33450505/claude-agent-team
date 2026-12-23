@@ -1266,9 +1266,10 @@ def _prior_leg_totals(conn, agent_id: str, row_id) -> dict:
 def _leg_delta_values(db: str, agent_id: str, row_id, current: dict) -> dict:
     """current (cumulative transcript totals) minus earlier legs' stored values.
 
-    None stays None. Each result is clamped at >= 0: rows written before this
-    change hold cumulative values, so an agent resumed across the fix can
-    over-subtract; that residual is clamped, not corrected (no migration).
+    None stays None. Each result is clamped at >= 0: older rows hold cumulative
+    values, or totals inflated by counting usage once per content-block line, so
+    an agent resumed across either fix can over-subtract; that residual is
+    clamped, not corrected (no migration).
     """
     # Short timeout: this read-only lookup plus the 3x5s UPDATE retries must fit the 15s hook budget.
     conn = sqlite3.connect(db, timeout=2)
@@ -1287,6 +1288,41 @@ def _leg_delta_values(db: str, agent_id: str, row_id, current: dict) -> dict:
             d = 0
         out[col] = round(d, 6) if col == "cost_usd" else d
     return out
+
+
+_MODEL_FAMILY_RE = re.compile(
+    r"claude-(opus|sonnet|haiku|fable|mythos)-(\d{1,3})(?:-(\d{1,3}))?(?:-\d{8})?")
+
+
+def _resolve_pricing_entry(models: dict, model) -> dict:
+    """Pricing entry for model: exact id, else that id without a trailing -YYYYMMDD,
+    else the newest priced entry of the same family (highest (major, minor);
+    missing minor = 0), else _default.
+
+    Mirrored by cast-recost-agent-runs._resolve_pricing_entry.
+    """
+    if model and model in models:
+        return models[model]
+    undated = re.sub(r"-\d{8}\Z", "", model) if isinstance(model, str) else None
+    if undated and undated in models:
+        return models[undated]
+    match = _MODEL_FAMILY_RE.fullmatch(model) if isinstance(model, str) else None
+    if match:
+        priced = []
+        for key in models:
+            k = _MODEL_FAMILY_RE.fullmatch(key)
+            if k and k.group(1) == match.group(1):
+                priced.append(((int(k.group(2)), int(k.group(3) or 0)), key))
+        if priced:
+            return models[max(priced)[1]]
+    return models.get("_default") or {}
+
+
+def _token_count(value) -> int:
+    """A transcript token value, or 0 unless it is a non-bool int in [0, 2**53)."""
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2 ** 53:
+        return value
+    return 0
 
 
 def _compute_cost_usd(entry: dict, total_input, total_output, cache_create, cache_read) -> float:
@@ -1422,6 +1458,7 @@ def stage2_transcript_cost(ctx: Ctx) -> None:
             total_output = 0
             total_cache_read = 0
             total_cache_create = 0
+            usage_by_id: dict = {}  # message.id -> (input, output, cache_read, cache_create)
             total_tool_uses = 0
             edited = set()
             found_usage = False
@@ -1469,13 +1506,28 @@ def stage2_transcript_cost(ctx: Ctx) -> None:
                     usage = msg.get("usage") if isinstance(msg.get("usage"), dict) else obj.get("usage")
                     if not isinstance(usage, dict):
                         continue
-                    total_input += usage.get("input_tokens", 0) or 0
-                    total_output += usage.get("output_tokens", 0) or 0
-                    total_cache_read += usage.get("cache_read_input_tokens", 0) or 0
-                    total_cache_create += usage.get("cache_creation_input_tokens", 0) or 0
+                    # One line per content block, each repeating the response's
+                    # message.id and usage: keep one usage per id (last wins).
+                    _tokens = tuple(_token_count(usage.get(k)) for k in (
+                        "input_tokens", "output_tokens",
+                        "cache_read_input_tokens", "cache_creation_input_tokens"))
+                    _mid = msg.get("id")
+                    if isinstance(_mid, str) and _mid:
+                        usage_by_id[_mid] = _tokens
+                    else:
+                        total_input += _tokens[0]
+                        total_output += _tokens[1]
+                        total_cache_read += _tokens[2]
+                        total_cache_create += _tokens[3]
                     found_usage = True
                     if not transcript_model and isinstance(msg.get("model"), str):
-                        transcript_model = msg["model"]
+                        transcript_model = msg["model"][:128]
+
+            for _in, _out, _read, _create in usage_by_id.values():
+                total_input += _in
+                total_output += _out
+                total_cache_read += _read
+                total_cache_create += _create
 
             # C1: recover the response when the payload carried none.
             #
@@ -1536,7 +1588,7 @@ def stage2_transcript_cost(ctx: Ctx) -> None:
                             pricing = json.load(pf)
                         models = pricing.get("models", {})
                         model_key = transcript_model or ""
-                        entry = models.get(model_key) or models.get("_default") or {}
+                        entry = _resolve_pricing_entry(models, model_key)
                 except Exception as _pe:
                     entry = {}
                     if log_hook_failure:

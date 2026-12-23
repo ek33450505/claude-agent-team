@@ -131,6 +131,69 @@ class ParityTests(unittest.TestCase):
         self.assertEqual(css._compute_cost_usd(FIXTURE['claude-fable-5-1'], 0, 0, 0, 1_000_000), 0.25)
 
 
+class NewModelAndFamilyFallbackTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.models = json.loads((_REPO / 'config' / 'model-pricing.json').read_text())['models']
+
+    def _both(self, model, *tokens, models=None):
+        models = self.models if models is None else models
+        hook = css._compute_cost_usd(css._resolve_pricing_entry(models, model), *tokens)
+        self.assertEqual(recost._cost(models, model, *tokens), hook, model)
+        return hook
+
+    def test_5_6_and_5_2_entries(self):
+        for model, rin, rout, mult in (('claude-opus-5-6', 4.0, 20.0, 0.05),
+                                       ('claude-sonnet-5-6', 2.0, 10.0, 0.05),
+                                       ('claude-fable-5-2', 8.0, 40.0, 0.025),
+                                       ('claude-mythos-5-2', 8.0, 40.0, 0.025)):
+            with self.subTest(model=model):
+                e = self.models[model]
+                self.assertEqual((e['cost_per_million_input'], e['cost_per_million_output'],
+                                  e['cache_read_multiplier']), (rin, rout, mult))
+                self.assertEqual(self._both(model, 1000, 1000, 1000, 10**6),
+                                 _expected(rin, rout, mult, 1000, 1000, 1000, 10**6))
+
+    def test_resolution_table(self):
+        # id -> table key it must resolve to
+        table = {
+            'claude-sonnet-5-5': 'claude-sonnet-5-5',  # exact beats newer family entry
+            'claude-sonnet-9-9': 'claude-sonnet-5-6',
+            'claude-sonnet-4-5-20250929': 'claude-sonnet-4-5',  # dated id -> its undated row
+            'claude-opus-4-1-20250805': 'claude-opus-4-1',
+            'claude-sonnet-9-9-20270101': 'claude-sonnet-5-6',  # unlisted even undated -> newest
+            'claude-sonnet-6': 'claude-sonnet-5-6',
+            'claude-opus-6-1-20270101': 'claude-opus-5-6',
+            'claude-opus-5-7': 'claude-opus-5-6',
+            'claude-haiku-9': 'claude-haiku-5-5',
+            'claude-haiku-4-5-20251001': 'claude-haiku-4-5-20251001',
+            'claude-fable-6': 'claude-fable-5-2',
+            'claude-mythos-6-0': 'claude-mythos-5-2',
+            'claude-saga-5-6': '_default',
+            'claude-3-5-sonnet-20241022': '_default',
+            'claude-opus': '_default',
+            'claude-opus-5-6-extra': '_default',
+            'gpt-5': '_default',
+            '<synthetic>': '_default',
+            '': '_default',
+            None: '_default',
+        }
+        for model, key in table.items():
+            with self.subTest(model=model):
+                self.assertEqual(css._resolve_pricing_entry(self.models, model), self.models[key])
+                self.assertEqual(recost._resolve_pricing_entry(self.models, model), self.models[key])
+                self._both(model, 1234, 567, 8901, 234567)
+
+    def test_newest_is_numeric_and_date_is_not_a_minor(self):
+        e = lambda r: {'cost_per_million_input': r, 'cost_per_million_output': r}
+        models = {'_default': e(3.0), 'claude-opus-9': e(1.0), 'claude-opus-10': e(2.0),
+                  'claude-sonnet-4-20250514': e(4.0), 'claude-sonnet-4-5': e(5.0)}
+        for resolve in (css._resolve_pricing_entry, recost._resolve_pricing_entry):
+            self.assertEqual(resolve(models, 'claude-opus-11'), e(2.0))
+            self.assertEqual(resolve(models, 'claude-sonnet-7'), e(5.0))
+            self.assertEqual(resolve(models, 'claude-haiku-7'), e(3.0))
+
+
 class DryRunTests(unittest.TestCase):
     def test_dry_run_does_not_write_db(self):
         with tempfile.TemporaryDirectory() as tmp:

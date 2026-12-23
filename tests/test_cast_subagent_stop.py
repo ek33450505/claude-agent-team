@@ -4474,3 +4474,134 @@ class TestResumedAgentPerLegDeltas(_IsolatedDbPathTestCase):
         self._append_turn(tp, 400, 100, 2000, 50)
         self._stop(sid, aid)
         self.assertEqual(self._row(r2)[:5], (400, 100, 2000, 50, 1))
+
+    # -- usage is counted once per message.id (one JSONL line per content block) --
+
+    def _append_block(self, path, mid, i, o, cr, cc, model="claude-sonnet-5-5"):
+        msg = {"role": "assistant", "model": model,
+               "content": [{"type": "tool_use", "name": "Read", "input": {}}],
+               "usage": {"input_tokens": i, "output_tokens": o,
+                         "cache_read_input_tokens": cr,
+                         "cache_creation_input_tokens": cc}}
+        if mid is not None:
+            msg["id"] = mid
+        with open(path, 'a') as f:
+            f.write(json.dumps({"message": msg}) + "\n")
+
+    def _one_leg(self, tag, blocks, **kw):
+        sid, aid = 'sess-' + tag, 'aid-' + tag
+        tp = self._transcript(sid, aid)
+        rid = self._seed_row('security', sid, agent_id=aid)
+        for b in blocks:
+            self._append_block(tp, *b, **kw)
+        self._stop(sid, aid)
+        return self._row(rid)
+
+    def test_repeated_id_counts_once_and_tool_uses_counts_every_block(self):
+        row = self._one_leg('dup', [('m1', 100, 20, 500, 30)] * 3)
+        self.assertEqual(row[:5], (100, 20, 500, 30, 3))
+        self.assertAlmostEqual(row[5], css._compute_cost_usd(
+            {"cost_per_million_input": 3.0}, 100, 20, 30, 500), places=6)
+
+    def test_two_ids_sum(self):
+        row = self._one_leg('two', [('m1', 100, 20, 500, 30)] * 2 + [('m2', 10, 2, 50, 3)] * 2)
+        self.assertEqual(row[:5], (110, 22, 550, 33, 4))
+
+    def test_last_usage_wins_for_repeated_id(self):
+        row = self._one_leg('last', [('m1', 100, 1, 500, 30), ('m1', 100, 40, 500, 30)])
+        self.assertEqual(row[:4], (100, 40, 500, 30))
+
+    def test_lines_without_string_id_are_each_counted(self):
+        row = self._one_leg('noid', [(None, 100, 20, 500, 30), (None, 100, 20, 500, 30),
+                                     (7, 1, 1, 1, 1), ('', 1, 1, 1, 1)])
+        self.assertEqual(row[:4], (202, 42, 1002, 62))
+
+    def test_two_legs_with_repeated_ids_sum_to_deduped_total(self):
+        sid, aid = 'sess-legd', 'aid-legd'
+        tp = self._transcript(sid, aid)
+        r1 = self._seed_row('security', sid, agent_id=aid)
+        for _ in range(3):
+            self._append_block(tp, 'm1', 1000, 200, 5000, 300)
+        self._stop(sid, aid)
+        r2 = self._seed_row('security', sid, agent_id=aid)
+        for _ in range(2):
+            self._append_block(tp, 'm2', 400, 100, 2000, 50)
+        self._stop(sid, aid)
+        self.assertEqual(self._row(r1)[:5], (1000, 200, 5000, 300, 3))
+        self.assertEqual(self._row(r2)[:5], (400, 100, 2000, 50, 2))
+
+    def test_unlisted_model_is_priced_from_its_family(self):
+        cfg = os.path.join(os.environ['HOME'], '.claude', 'config')
+        self.assertTrue(os.environ['HOME'].startswith(self._tmpdir))
+        os.makedirs(cfg, exist_ok=True)
+        with open(os.path.join(cfg, 'model-pricing.json'), 'w') as f:
+            json.dump({"models": {
+                "_default": {"cost_per_million_input": 3.0, "cost_per_million_output": 15.0},
+                "claude-sonnet-5-6": {"cost_per_million_input": 2.0, "cost_per_million_output": 10.0}}}, f)
+        row = self._one_leg('fam', [('m1', 1000000, 0, 0, 0)], model="claude-sonnet-9-9")
+        self.assertEqual(row[5], 2.0)
+
+    # -- hostile / malformed usage values --
+
+    def _full_row(self, rid):
+        conn = sqlite3.connect(os.environ['CAST_DB_PATH'])
+        try:
+            return conn.execute(
+                "SELECT input_tokens, output_tokens, cache_read_input_tokens, "
+                "cache_creation_input_tokens, cost_usd, response, model "
+                "FROM agent_runs WHERE id=?", (rid,)).fetchone()
+        finally:
+            conn.close()
+
+    def test_bad_token_values_count_as_zero_and_row_is_still_enriched(self):
+        cases = {'string': '"12"', 'negative': '-5', 'bool': 'true',
+                 'big': str(2 ** 63), 'inf': '1e999', 'float': '7.0'}
+        for tag, raw in cases.items():
+            with self.subTest(tag):
+                sid, aid = 'sess-bad-' + tag, 'aid-bad-' + tag
+                tp = self._transcript(sid, aid)
+                rid = self._seed_row('security', sid, agent_id=aid)
+                self._append_block(tp, 'good', 100, 20, 500, 30)
+                usage = ', '.join('"%s": %s' % (k, raw) for k in (
+                    'input_tokens', 'output_tokens', 'cache_read_input_tokens',
+                    'cache_creation_input_tokens'))
+                with open(tp, 'a') as f:  # one bad line with an id, one without
+                    for mid in ('"id": "bad", ', ''):
+                        f.write('{"message": {%s"role": "assistant", "usage": {%s}}}\n' % (mid, usage))
+                self._stop(sid, aid)
+                row = self._full_row(rid)
+                self.assertEqual(row[:4], (100, 20, 500, 30))
+                self.assertIsNotNone(row[4])
+                self.assertEqual(row[5:], ('Status: DONE', 'claude-sonnet-5-5'))
+
+    def test_non_string_ids_are_counted_per_line(self):
+        row = self._one_leg('badid', [([1], 1, 1, 1, 1), ([1], 1, 1, 1, 1),
+                                      ({'a': 1}, 1, 1, 1, 1), (7, 1, 1, 1, 1), (7, 1, 1, 1, 1)])
+        self.assertEqual(row[:4], (5, 5, 5, 5))
+
+    def test_long_model_string_is_stored_capped(self):
+        sid, aid = 'sess-long', 'aid-long'
+        tp = self._transcript(sid, aid)
+        rid = self._seed_row('security', sid, agent_id=aid)
+        self._append_block(tp, 'm1', 1, 1, 1, 1, model='x' * 5000)
+        self._stop(sid, aid)
+        self.assertEqual(self._full_row(rid)[6], 'x' * 128)
+
+    def test_resume_after_inflated_first_leg_clamps_to_zero(self):
+        # Known limit: a leg stored before the dedupe is not corrected, so the
+        # next leg's delta over-subtracts and is clamped, never negative.
+        sid, aid = 'sess-infl', 'aid-infl'
+        tp = self._transcript(sid, aid)
+        old = self._seed_row('security', sid, agent_id=aid, status='DONE')
+        conn = sqlite3.connect(os.environ['CAST_DB_PATH'])
+        conn.execute("UPDATE agent_runs SET input_tokens=3000, output_tokens=600, "
+                     "cache_read_input_tokens=15000, cache_creation_input_tokens=900, "
+                     "tool_uses=3, cost_usd=1.0 WHERE id=?", (old,))
+        conn.commit()
+        conn.close()
+        rid = self._seed_row('security', sid, agent_id=aid)
+        for _ in range(3):
+            self._append_block(tp, 'm1', 1000, 200, 5000, 300)
+        self._append_block(tp, 'm2', 400, 100, 2000, 50)
+        self._stop(sid, aid)
+        self.assertEqual(self._row(rid), (0, 0, 0, 0, 1, 0.0))

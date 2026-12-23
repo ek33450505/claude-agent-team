@@ -3003,7 +3003,7 @@ PYEOF
 
     # ── model-pricing coverage ───────────────────────────────────────────────
     # config/model-pricing.json is keyed by exact model id; any id missing from it
-    # is silently priced at _default. This recurred three times as new models
+    # is priced by family fallback or _default, i.e. a guess. This recurred three times as new models
     # shipped (Opus 4.8, Opus 5, Opus 5.5 / Sonnet 5.5) with no warning — surface
     # it. started_at is uniform ISO-8601 T/Z, so a plain half-open predicate on the
     # raw column is correct (and index-friendly). '<synthetic>' rows are not models.
@@ -3039,7 +3039,7 @@ PY
             local _mp_n="${_mp_res%%|*}" _mp_rest="${_mp_res#*|}"
             local _mp_miss="${_mp_rest%%|*}" _mp_ids="${_mp_rest#*|}"
             if [ "$_mp_miss" -gt 0 ] 2>/dev/null; then
-              printf "%b model-pricing: %s model(s) seen in 7d priced at _default — add to config/model-pricing.json: %s\n" "$WARN" "$_mp_miss" "$_mp_ids"
+              printf "%b model-pricing: %s model(s) seen in 7d not in the price table (family fallback or _default) — add to config/model-pricing.json: %s\n" "$WARN" "$_mp_miss" "$_mp_ids"
               overall_ok=0
             else
               printf "%b model-pricing: all %s model(s) seen in 7d are priced\n" "$OK" "$_mp_n"

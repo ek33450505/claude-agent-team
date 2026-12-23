@@ -15,8 +15,9 @@ commit fc7f6fa). Every cost recorded before that correction used a wrong rate:
 
 agent_runs.cost_usd is read by the statusline, the budget gates, `bin/cast cost`,
 `just -g cost` and the dashboard, so the error propagates everywhere. The token columns on
-each row are correct — only the rates applied to them were wrong — so cost can be recomputed
-in place from data already in the row.
+each row were unaffected by the rate errors, so cost can be recomputed in place from data
+already in the row. Rows written before the per-message.id usage dedupe in
+cast_subagent_stop.py hold inflated token counts; this script does not correct those.
 
 DESTRUCTIVE. Mirrors cast-db-prune.py's fail-closed gate: --apply refuses to run without a
 successful cast-db-backup.py first. Default is a dry run that writes nothing.
@@ -45,6 +46,7 @@ Exit: 0 on success or dry-run; 1 on backup failure, bad config, or DB error.
 import argparse
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -75,8 +77,36 @@ def _load_rates() -> dict:
     return models
 
 
+_MODEL_FAMILY_RE = re.compile(
+    r"claude-(opus|sonnet|haiku|fable|mythos)-(\d{1,3})(?:-(\d{1,3}))?(?:-\d{8})?")
+
+
+def _resolve_pricing_entry(models: dict, model) -> dict:
+    """Pricing entry for model: exact id, else that id without a trailing -YYYYMMDD,
+    else the newest priced entry of the same family (highest (major, minor);
+    missing minor = 0), else _default.
+
+    Mirrors cast_subagent_stop._resolve_pricing_entry; keep the two identical.
+    """
+    if model and model in models:
+        return models[model]
+    undated = re.sub(r"-\d{8}\Z", "", model) if isinstance(model, str) else None
+    if undated and undated in models:
+        return models[undated]
+    match = _MODEL_FAMILY_RE.fullmatch(model) if isinstance(model, str) else None
+    if match:
+        priced = []
+        for key in models:
+            k = _MODEL_FAMILY_RE.fullmatch(key)
+            if k and k.group(1) == match.group(1):
+                priced.append(((int(k.group(2)), int(k.group(3) or 0)), key))
+        if priced:
+            return models[max(priced)[1]]
+    return models.get("_default") or {}
+
+
 def _cost(rates: dict, model: str, tin: int, tout: int, cc: int, cr: int) -> float:
-    entry = rates.get(model) or rates['_default']
+    entry = _resolve_pricing_entry(rates, model)
     rin = entry['cost_per_million_input']
     rout = entry['cost_per_million_output']
     read_mult = entry.get('cache_read_multiplier', CACHE_READ_MULT)
