@@ -29,12 +29,12 @@ WHAT IT WILL NOT DO
   * agent_runs_daily               -> NOT touched. Re-run cast-db-rollup.py afterwards; it
                                       rewrites authoritative days and monotonically merges
                                       older ones, so the rollup converges on its own.
+  * rows on a model with a long_prompt tier (e.g. claude-haiku-5-5) -> skipped and left
+                                      untouched, counted as skipped_tiered. The tier applies
+                                      per API response; a row holds only summed tokens.
 
-Cache rates are derived the same way cast_subagent_stop.py derives them (1.25x write,
-0.1x read of base input) so a recomputed row is identical to a freshly recorded one.
-
-The cache-read multiplier comes from each model's cache_read_multiplier in the pricing
-config (default 0.1x), shared with the hook, so the two cannot diverge.
+The model resolver and cost formula (1.25x cache write, cache_read_multiplier or 0.1x
+cache read) are shared with the hook in cast_usage_cost.py, so the two cannot diverge.
 
 Usage:
   scripts/cast-recost-agent-runs.py               # dry run: report only, writes nothing
@@ -44,9 +44,9 @@ Usage:
 Exit: 0 on success or dry-run; 1 on backup failure, bad config, or DB error.
 """
 import argparse
+import importlib.util
 import json
 import os
-import re
 import sqlite3
 import subprocess
 import sys
@@ -54,8 +54,6 @@ from pathlib import Path
 
 DB_PATH = Path(os.environ.get('CAST_DB_PATH', Path.home() / '.claude' / 'cast.db'))
 PRICING_PATH = Path.home() / '.claude' / 'config' / 'model-pricing.json'
-CACHE_WRITE_MULT = 1.25
-CACHE_READ_MULT = 0.1  # default; per-model override via cache_read_multiplier in the pricing config
 
 
 def _log(msg: str) -> None:
@@ -77,42 +75,13 @@ def _load_rates() -> dict:
     return models
 
 
-_MODEL_FAMILY_RE = re.compile(
-    r"claude-(opus|sonnet|haiku|fable|mythos)-(\d{1,3})(?:-(\d{1,3}))?(?:-\d{8})?")
-
-
-def _resolve_pricing_entry(models: dict, model) -> dict:
-    """Pricing entry for model: exact id, else that id without a trailing -YYYYMMDD,
-    else the newest priced entry of the same family (highest (major, minor);
-    missing minor = 0), else _default.
-
-    Mirrors cast_subagent_stop._resolve_pricing_entry; keep the two identical.
-    """
-    if model and model in models:
-        return models[model]
-    undated = re.sub(r"-\d{8}\Z", "", model) if isinstance(model, str) else None
-    if undated and undated in models:
-        return models[undated]
-    match = _MODEL_FAMILY_RE.fullmatch(model) if isinstance(model, str) else None
-    if match:
-        priced = []
-        for key in models:
-            k = _MODEL_FAMILY_RE.fullmatch(key)
-            if k and k.group(1) == match.group(1):
-                priced.append(((int(k.group(2)), int(k.group(3) or 0)), key))
-        if priced:
-            return models[max(priced)[1]]
-    return models.get("_default") or {}
-
-
-def _cost(rates: dict, model: str, tin: int, tout: int, cc: int, cr: int) -> float:
-    entry = _resolve_pricing_entry(rates, model)
-    rin = entry['cost_per_million_input']
-    rout = entry['cost_per_million_output']
-    read_mult = entry.get('cache_read_multiplier', CACHE_READ_MULT)
-    return round(
-        (tin * rin + tout * rout + cc * rin * CACHE_WRITE_MULT + cr * rin * read_mult) / 1_000_000, 6
-    )
+def _load_usage_cost():
+    """The shared resolver and formula, loaded by sibling realpath."""
+    spec = importlib.util.spec_from_file_location(
+        'cast_usage_cost', os.path.join(os.path.dirname(os.path.realpath(__file__)), 'cast_usage_cost.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def _backup_gate() -> int:
@@ -148,6 +117,7 @@ def main() -> int:
         return 1
 
     rates = _load_rates()
+    usage_cost = _load_usage_cost()
 
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -159,6 +129,7 @@ def main() -> int:
         ).fetchall()
 
         updates, skipped_no_model, skipped_no_tokens, unchanged = [], 0, 0, 0
+        skipped_tiered = 0
         by_model: dict = {}
         for r in rows:
             model = r['model']
@@ -172,7 +143,14 @@ def main() -> int:
             if tin == 0 and tout == 0 and cc == 0 and cr == 0:
                 skipped_no_tokens += 1
                 continue
-            new = _cost(rates, model, tin, tout, cc, cr)
+            entry = usage_cost.resolve_pricing_entry(rates, model)
+            if entry.get('long_prompt') is not None:
+                # Tier depends on each request's prompt size; a row holds only sums.
+                skipped_tiered += 1
+                continue
+            # KeyError on an entry without rates: never rewrite rows at guessed defaults.
+            entry['cost_per_million_input'], entry['cost_per_million_output']
+            new = usage_cost.compute_cost_usd(entry, tin, tout, cc, cr)
             old = r['cost_usd']
             if old is not None and abs(new - old) < 1e-9:
                 unchanged += 1
@@ -191,6 +169,7 @@ def main() -> int:
             'rows_unchanged': unchanged,
             'skipped_no_model': skipped_no_model,
             'skipped_no_tokens': skipped_no_tokens,
+            'skipped_tiered': skipped_tiered,
             'by_model': {
                 k: {'rows': v['rows'], 'old_usd': round(v['old'], 2), 'new_usd': round(v['new'], 2),
                     'delta_usd': round(v['new'] - v['old'], 2)}
@@ -228,7 +207,9 @@ def main() -> int:
         print(f"{'TOTAL':<30}{report['rows_to_update']:>7}{report['total_old_usd']:>12.2f}"
               f"{report['total_new_usd']:>12.2f}{report['total_new_usd'] - report['total_old_usd']:>+12.2f}")
         print(f"\nskipped: {report['skipped_no_model']} rows with no model, "
-              f"{report['skipped_no_tokens']} with no tokens; {report['rows_unchanged']} already correct")
+              f"{report['skipped_no_tokens']} with no tokens, "
+              f"{report['skipped_tiered']} on a long-prompt tiered model; "
+              f"{report['rows_unchanged']} already correct")
     return 0
 
 

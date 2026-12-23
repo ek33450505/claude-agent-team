@@ -1,6 +1,6 @@
 {
   "_comment": "CAST model pricing config. Costs in USD per million tokens. Updated: 2026-12-23.",
-  "_note": "Rates verified against https://platform.claude.com/docs/en/about-claude/pricing on 2026-10-08. claude-opus-5-6, claude-sonnet-5-6, claude-fable-5-2 and claude-mythos-5-2 verified against the pricing page on 2026-12-23. A model id not in the table takes the row for the same id without its trailing -YYYYMMDD date, else the newest priced entry of its family (opus, sonnet, haiku, fable, mythos), else _default (approximate-but-nonzero). Consumers derive cache rates from cost_per_million_input: 5m cache write = 1.25x, cache read = cache_read_multiplier (optional per-model field; absent => 0.1x). Opus 5.6, Sonnet 5.6, Opus 5.5 and Sonnet 5.5 read cache at 0.05x; Fable 5.2 / Mythos 5.2 / Fable 5.1 / Mythos 5.1 at 0.025x. Haiku 5.5 prompts over 100K tokens are billed at $0.50/$2.50 per MTok, which this table does not model (the base tier is used). Shared by scripts/cast_subagent_stop.py (_compute_cost_usd) and scripts/cast-recost-agent-runs.py (_cost).",
+  "_note": "Rates verified against https://platform.claude.com/docs/en/about-claude/pricing on 2026-10-08. claude-opus-5-6, claude-sonnet-5-6, claude-fable-5-2 and claude-mythos-5-2 verified against the pricing page on 2026-12-23. A model id not in the table takes the row for the same id without its trailing -YYYYMMDD date, else the newest priced entry of its family (opus, sonnet, haiku, fable, mythos), else _default (approximate-but-nonzero). Consumers derive cache rates from cost_per_million_input: 5m cache write = 1.25x, cache read = cache_read_multiplier (optional per-model field; absent => 0.1x). Opus 5.6, Sonnet 5.6, Opus 5.5 and Sonnet 5.5 read cache at 0.05x; Fable 5.2 / Mythos 5.2 / Fable 5.1 / Mythos 5.1 at 0.025x. A request whose whole prompt (input + cache read + cache write) exceeds long_prompt.threshold_tokens is billed at that block's input/output rates, cache rates derived from the tier input rate (Haiku 5.5: over 100K tokens, $0.50/$2.50 per MTok; verified 2026-12-23). The tier is applied per API response by scripts/cast_usage_cost.py, shared by scripts/cast_subagent_stop.py and scripts/cast-recost-agent-runs.py (which skips tiered models).",
   "models": {
     "_default": {
       "cost_per_million_input": 3.0,
@@ -60,6 +60,7 @@
     "claude-haiku-5-5": {
       "cost_per_million_input": 0.1,
       "cost_per_million_output": 0.5,
+      "long_prompt": {"threshold_tokens": 100000, "cost_per_million_input": 0.5, "cost_per_million_output": 2.5},
       "tier": "cloud",
       "provider": "anthropic"
     },
