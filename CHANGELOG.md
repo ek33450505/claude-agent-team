@@ -4,6 +4,8 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+## [10.9.2] — 2026-12-23
+
 ### Fixed
 - **Subagent tokens and cost were recorded about 2x too high.** Claude Code writes one transcript line per content block
   and repeats the response's usage on each; the SubagentStop hook added every line. Usage is now counted once per
