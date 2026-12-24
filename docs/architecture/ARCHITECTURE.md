@@ -75,7 +75,7 @@ CAST wires the Claude Code hook surface into a single enforcement-and-observabil
 | `PreToolUse: Write\|Edit` | `write-guards.sh`, `pre-tool-guard.sh` | Block writes outside the declared blast radius; inject `[CAST-REVIEW]` after code edits |
 | `PostToolUse` | `post-tool-hook.sh` | Lifecycle event emission → `cast.db` |
 | `SubagentStop` | `cast-subagent-stop-hook.sh` → `cast_handoff_parser.py` | Truncation detection, typed Handoff validation, honesty sensors, memory write |
-| `PreCompact` | `cast-precompact-guard.sh` → `cast-precompact-log.py` | Guard dirty-worktree compaction (subagent compaction exempt); record to `compaction_events` |
+| `PreCompact` | `cast-precompact-guard.sh` → `cast-precompact-log.py` | Record each compaction and the repo state to `compaction_events`; never blocks |
 | `StopFailure` | `cast-stop-failure-hook.sh` | Log mid-task API failures |
 
 ---

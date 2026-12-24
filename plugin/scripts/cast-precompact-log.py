@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """cast-precompact-log.py — observability logging for PreCompact events.
 Reads the PreCompact JSON payload on stdin, writes compaction_events to cast.db.
+Optional argv[1] is the repo state from cast-precompact-guard.sh, stored in compaction_tier.
 Exits 0 always, logs all failures to hook_failures table.
 """
 
@@ -17,10 +18,24 @@ except (OSError, ValueError, AttributeError):
 try:
     data = json.loads(raw) if raw else {}
 except Exception:
-    sys.exit(0)
+    data = {}
+# An unusable payload still gets its row, with trigger and session "unknown".
+if not isinstance(data, dict):
+    data = {}
 
-trigger = data.get("trigger", "unknown")
-session_id = data.get("session_id", "unknown")
+
+def _text(key: str, default: str) -> str:
+    value = data.get(key)
+    if not isinstance(value, str):
+        return default
+    # A lone surrogate ("\ud800") cannot be stored and would drop the whole row.
+    return value.encode("utf-8", "replace").decode("utf-8")
+
+
+trigger = _text("trigger", "unknown")
+session_id = _text("session_id", "unknown")
+STATES = ("PreCompact", "PreCompact:dirty", "PreCompact:unknown")
+tier = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in STATES else "PreCompact"
 
 now = datetime.now(timezone.utc)
 iso_ts = now.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -45,8 +60,8 @@ try:
         'session_id': session_id,
         'timestamp': iso_ts,
         'trigger': trigger,
-        'compaction_tier': 'PreCompact',
-        'transcript_path': data.get('transcript_path', ''),
+        'compaction_tier': tier,
+        'transcript_path': _text('transcript_path', ''),
     })
 except Exception as e:
     try:

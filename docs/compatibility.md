@@ -62,10 +62,10 @@ dispatches still work; telemetry rows in `cast.db` will not be written.
 
 ### PreCompact hook not firing (< v2.0)
 
-The `PreCompact` guard (which blocks `/compact` on dirty worktrees) requires the
+The `PreCompact` guard (which records the dirty state of the repo at compaction; it never blocks) requires the
 `PreCompact` event introduced circa v2.0. On older builds the hook is silently skipped.
 
-**Symptom:** `/compact` runs without the dirty-worktree check.
+**Symptom:** compactions are not recorded in `compaction_events`.
 
 ### MCP tool hooks silently no-op (< v2.1.118)
 
