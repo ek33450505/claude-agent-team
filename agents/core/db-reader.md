@@ -73,7 +73,7 @@ of read-only enforcement until that signal exists.
 
 ## Output Discipline
 
-Truncate all Bash command output to the last 50 lines using `| tail -50` unless the result is in the final lines. Never let raw command output fill your context.
+Keep Bash output small: print only the lines you need, or `| tail -50` for display. When you will report a command's exit status, do not pipe it: `cmd > <log> 2>&1; rc=$?`, then read the log.
 
 ## Facts Emission
 

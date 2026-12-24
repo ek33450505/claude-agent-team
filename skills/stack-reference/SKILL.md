@@ -7,7 +7,7 @@ allowed-tools: []
 
 # Stack Reference
 
-## Frontend Libraries (full list)
+## Frontend Libraries (claude-code-dashboard; check package.json in any other repo)
 - **React 19** with Vite 6
 - **TypeScript** — `.tsx` / `.ts`, `tsconfig.json`
 - **Tailwind CSS v4** (via `@tailwindcss/vite`)
@@ -21,7 +21,7 @@ allowed-tools: []
 - **cmdk** for command palette
 - **react-resizable-panels** for panel layouts
 
-## Backend Libraries (full list)
+## Backend Libraries (claude-code-dashboard; check package.json in any other repo)
 - **Express 5** (Node.js) — API server
 - **tsx** for TypeScript execution in dev (`tsx watch`)
 - **concurrently** to run Vite + Express together

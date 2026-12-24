@@ -165,7 +165,7 @@ Summarize findings rather than reproducing raw tool output. Write verbose result
 
 ## Output Discipline
 
-Truncate all Bash command output to the last 50 lines using `| tail -50` unless the result is in the final lines. Never let raw command output fill your context.
+Keep Bash output small: print only the lines you need, or `| tail -50` for display. When you will report a command's exit status, do not pipe it: `cmd > <log> 2>&1; rc=$?`, then read the log.
 
 ## Truncation Prevention
 
@@ -174,7 +174,7 @@ The Response Budget exists to keep the prose tail intact through the model's out
 **Artifact-first (write before you read):**
 - In your first 1–2 tool calls, produce a *skeleton* of your deliverable — write the target file with placeholder structure, an outline, or a first partial implementation — **then** read and refine. A run that truncates after writing a skeleton leaves a salvageable artifact; a run that truncates mid-exploration leaves nothing.
 - Never spend your first third of turns reading files without emitting output. The failure this prevents: a bash-specialist read 8 files (~95K tokens), wrote nothing, hit maxTurns, and produced zero artifact — a dispatch/orchestration miss, not a turn-cap problem.
-- **Turn budget (self-pace against it):** bash-specialist ≈ 30 turns · researcher ≈ 45 · code-reviewer ≈ 50 · docs ≈ 30 · test-writer/debugger ≈ 50 · backend-writer/frontend-writer ≈ 80 · most others 15–25. Once you have consumed roughly a third of your turns without a committed artifact (a file on disk or your Status block drafted), stop reading and write a partial draft now.
+- **Turn budget (self-pace against it):** bash-specialist ≈ 30 turns · researcher ≈ 40 · code-reviewer ≈ 50 · docs ≈ 20 · test-writer/debugger ≈ 50 · backend-writer/frontend-writer ≈ 80 · most others 15–25. Once you have consumed roughly a third of your turns without a committed artifact (a file on disk or your Status block drafted), stop reading and write a partial draft now.
 
 **Deliver incrementally (never one massive response):**
 - Land your deliverable in pieces as you go — file edits, partial drafts, interim Status notes — instead of accumulating everything for a single giant final message. Output-token deaths kill the whole response; incremental delivery caps the blast radius of any one truncation.
@@ -228,7 +228,7 @@ An agent MAY NOT classify a test failure as "pre-existing," "unrelated to my cha
 **Baseline evidence pattern (preferred — worktree):**
 ```bash
 WORKTREE=$(mktemp -d)
-git worktree add "$WORKTREE" HEAD~1
+git worktree add "$WORKTREE" HEAD   # if your change is already committed, use the commit before it
 (cd "$WORKTREE" && <run tests>)
 git worktree remove "$WORKTREE"
 ```

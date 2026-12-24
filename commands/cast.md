@@ -9,7 +9,7 @@ CAST diagnostic and manual dispatch command.
 
 $ARGUMENTS
 
-Parse the first word as the agent name. Dispatch that agent via the Agent tool with the remaining text as the prompt. If the first word is not a recognized agent name, use the CLAUDE.md dispatch table to select the agent.
+Parse the first word as the agent name. Dispatch that agent via the Agent tool with the remaining text as the prompt. If the first word is not a recognized agent name, load the `agent-registry` skill to select the agent.
 
 ## If no arguments:
 

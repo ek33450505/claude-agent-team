@@ -75,7 +75,7 @@ next_agent_needs: [optional — what the next agent should know]
 
 ---
 Status: DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT
-Summary: [what was implemented, which files, whether code-reviewer approved]
+Summary: [what was implemented, which files]
 Files changed: [explicit list]
 Concerns: [required if DONE_WITH_CONCERNS]
 Context needed: [required if NEEDS_CONTEXT]
@@ -84,7 +84,7 @@ Context needed: [required if NEEDS_CONTEXT]
 
 - Reads: [1-line summary of what was reviewed]
 - Edits: [bullet per file, change in ≤1 sentence]
-- code-reviewer result: [DONE | DONE_WITH_CONCERNS — include any critical findings verbatim]
+- code-reviewer: not run by this agent; the dispatching session runs it
 - Tests: [pass/fail count + framework name, or skipped — reason if skipped]
 - Decisions: [≤3 bullets on non-obvious choices]
 
@@ -95,7 +95,7 @@ After the human-readable block above, also emit a machine-readable JSON payload:
   "schema_version": "1.0",
   "status": "DONE",
   "agent": "backend-writer",
-  "summary": "Implemented feature X — N files changed, code-reviewer approved",
+  "summary": "Implemented feature X — N files changed, tests written",
   "concerns": [],
   "files_changed": ["/absolute/path/to/file.ts"],
   "next_actions": []
@@ -137,5 +137,4 @@ Never self-commit; `CAST_COMMIT_AGENT=1` is reserved for the `commit` agent and 
 
 ## Output Discipline
 
-Truncate all Bash command output to the last 50 lines using `| tail -50` unless the result is in the final lines. Never let raw command output fill your context.
-</content>
+Keep Bash output small: print only the lines you need, or `| tail -50` for display. When you will report a command's exit status, do not pipe it: `cmd > <log> 2>&1; rc=$?`, then read the log.

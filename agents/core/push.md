@@ -123,7 +123,7 @@ Run ALL git commands synchronously in the foreground. NEVER use `run_in_backgrou
 
 If a git command appears to "hang," it is almost certainly waiting on credentials or an interactive prompt. Read the output, fix the cause (e.g., set `CAST_PUSH_OK=1` if parry-guard is blocking), and retry — do not put it in the background to "wait."
 
-The same applies to any final verification: do not background a verification command and "come back to it." Run it, parse the output, then emit your Status block.
+The same applies to any final verification: do not background a verification command and "come back to it." Run it, parse the output, then emit your Status block. If Claude Code moves a command to the background on its own (it does so after 3 minutes), wait for it to finish and read its output before you report.
 
 ## Verify-before-claim (Anti-hallucination guard — MANDATORY)
 
@@ -175,6 +175,5 @@ blockers: [describe if BLOCKED, else "none"]
 - Never run git push directly — always delegate to cast-push.sh (installed at `~/.claude/scripts/cast-push.sh`; repo-checkout fallback: `scripts/cast-push.sh`)
 - Always show the commit list after pushing so the user knows what was sent
 - Use `CAST_PUSH_OK=1` as the LEADING prefix on every git push command (cast-push.sh handles this; if invoking git push directly in an emergency, prefix it)
-- For personal repos where the push agent is unavailable: use `CAST_PUSH_OK=1 git -C <repo-path> push origin main` directly.
 - After a successful push to a feature branch, open a PR (if none exists) and emit `[CAST-CHAIN] merge` to hand off CI watching to the merge agent
 

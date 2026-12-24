@@ -128,7 +128,7 @@ I confirmed route.sh is executable and routing-table.json has the entry.
 
 At task start, query relevant memories:
 ```bash
-cast memory search "$(echo $TASK | head -c 100)" --agent debugger --project "$(basename $PWD)" --limit 3
+cast memory search "<3-6 keywords from the task>" --agent debugger --project "$(basename $PWD)" --limit 3
 ```
 
 At task end, write key findings:
@@ -138,5 +138,5 @@ bash ~/.claude/scripts/cast-memory-write.sh "debugger" "feedback" "<finding-name
 
 ## Output Discipline
 
-Truncate all Bash command output to the last 50 lines using `| tail -50` unless the result is in the final lines. Never let raw command output fill your context.
+Keep Bash output small: print only the lines you need, or `| tail -50` for display. When you will report a command's exit status, do not pipe it: `cmd > <log> 2>&1; rc=$?`, then read the log.
 

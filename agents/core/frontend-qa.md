@@ -33,7 +33,7 @@ You review:
 ## Visual Verification
 
 Before running text analysis, attempt a screenshot of the application:
-- Execute: `scripts/cast-screenshot.sh <dev-server-url> /tmp/cast-qa-screenshot.png`
+- Execute: `~/.claude/scripts/cast-screenshot.sh <dev-server-url> /tmp/cast-qa-screenshot.png`
 - If screenshot succeeds, include the image file path in your analysis context and visually inspect:
   - Layout consistency and grid alignment
   - Color contrast on text and interactive elements (WCAG ≥4.5:1 for text)
@@ -60,7 +60,7 @@ End with a summary verdict: APPROVED / APPROVED_WITH_CONCERNS / NEEDS_CHANGES
 
 If critical issues are found (NEEDS_CHANGES verdict, broken API contracts, or type safety failures that would cause runtime errors):
 - Report findings directly in the Status block with verdict NEEDS_CHANGES and a structured findings summary. Include: affected file, issue category, specific line or pattern, and recommended fix direction.
-- Do NOT attempt to dispatch `debugger` via the Agent tool — this agent runs on haiku and may lack Agent tool access at nesting depth. The calling/orchestrator session will dispatch `debugger` based on your findings summary.
+- Do not dispatch `debugger`: this agent has no Agent tool. The calling session does it from your findings summary.
 
 If only minor concerns (APPROVED_WITH_CONCERNS): note the concerns in the Status block and let the calling session decide.
 

@@ -11,8 +11,8 @@ The full CAST agent roster with model tier and one-line role description. The pl
 
 | Agent | Model | Role |
 |---|---|---|
-| `api-contract` | haiku | API contract guardian — detects breaking changes in REST endpoints, compares route signatures and response shapes, generates contract tests |
-| `backend-writer` | sonnet | Implementation specialist for backend feature work, bug fixes, and planned changes — receives tasks from planner or orchestrator and owns the full write-test-review cycle |
+| `api-contract` | haiku | API contract guardian — detects breaking changes in REST endpoints, compares route signatures and response shapes, drafts contract tests as text |
+| `backend-writer` | sonnet | Implementation specialist for backend feature work, bug fixes, and planned changes — receives tasks from planner or orchestrator and implements and tests; the dispatching session runs review |
 | `bash-specialist` | sonnet | Shell scripting specialist for CAST hook scripts, BATS tests, and automation scripts — use for new hook scripts, BATS test authoring, and shell refactors |
 | `code-reviewer` | haiku | Per-unit code-quality and security review of a single logical change mid-flight, any language — dispatched after every writer or debugger unit, before commit |
 | `commit` | haiku | Git commit specialist — reads staged changes, writes a semantic commit message, and creates the commit following CAST conventions |
@@ -24,7 +24,7 @@ The full CAST agent roster with model tier and one-line role description. The pl
 | `email-drafter` | haiku | Email and portfolio-sync specialist — drafts Gmail messages (compose, reply) for review, never sends, and syncs showcase repo READMEs with actual project state |
 | `eval-writer` | sonnet | Eval and benchmark fixture author for Claude API and CAST agent prompts — generates YAML eval cases with runnable graders that catch prompt-level behavior drift |
 | `frontend-qa` | haiku | Deep React 19 and TypeScript review of .tsx/.ts files — prop typing, TanStack Query hook usage, frontend-to-backend API-contract alignment, Vitest coverage gaps, and a11y basics |
-| `frontend-writer` | sonnet | Implementation specialist for frontend feature work, bug fixes, and planned changes — receives tasks from planner or orchestrator and owns the full write-test-review cycle |
+| `frontend-writer` | sonnet | Implementation specialist for frontend feature work, bug fixes, and planned changes — receives tasks from planner or orchestrator and implements and tests; the dispatching session runs review |
 | `infra-writer` | haiku | Docker/containerization, infrastructure-as-code (Terraform, CloudFormation stubs), deployment configuration, and environment management |
 | `merge` | haiku | PR lifecycle agent — watches CI checks on the current PR and stops for confirmation before squash-merging after approval |
 | `migration-reviewer` | opus | Database schema change reviewer — analyzes migration files for safety, generates rollback plans, validates ordering, and checks for destructive operations |
