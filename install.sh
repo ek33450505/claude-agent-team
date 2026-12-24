@@ -640,6 +640,8 @@ rm -rf "$CLAUDE_DIR/skills/careful-mode" "$CLAUDE_DIR/skills/freeze-mode" "$CLAU
 rm -f "$CLAUDE_DIR/scripts/cast-recost-agent-runs.py"
 # Remove the auto-rule memory writer, retired v10.13.0
 rm -f "$CLAUDE_DIR/scripts/cast-memory-escalation.sh"
+# Remove the managed-agents shim, retired v10.13.0
+rm -f "$CLAUDE_DIR/scripts/cast-managed-agent.sh"
 # v7.5 Phase 7: removed dead reference skills
 rm -rf "$CLAUDE_DIR/skills/compact-discipline" "$CLAUDE_DIR/skills/thinking-budget"
 # Remove config retired in v7.5 Phase 6b (config-rot sweep, #152)

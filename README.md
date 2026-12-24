@@ -13,7 +13,7 @@
   <a href="https://github.com/ek33450505/claude-agent-team/actions/workflows/bats-ci.yml"><img src="https://github.com/ek33450505/claude-agent-team/actions/workflows/bats-ci.yml/badge.svg" alt="BATS Tests"></a>
   <img src="https://img.shields.io/badge/version-10.12.0-blue" alt="Version">
   <img src="https://img.shields.io/badge/agents-27-green" alt="Agents">
-  <img src="https://img.shields.io/badge/tests-4926-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-4917-brightgreen" alt="Tests">
   <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="License">
   <img src="https://img.shields.io/badge/Claude_Code-plugin-blueviolet" alt="Claude Code plugin">
 </p>
@@ -296,7 +296,7 @@ archives and promotes memories.
 
 ## Testing
 
-<!-- CAST_TEST_FILE_COUNT -->260<!-- /CAST_TEST_FILE_COUNT --> BATS test files (<!-- CAST_TEST_COUNT -->4926<!-- /CAST_TEST_COUNT --> test cases) cover hooks, migrations,
+<!-- CAST_TEST_FILE_COUNT -->258<!-- /CAST_TEST_FILE_COUNT --> BATS test files (<!-- CAST_TEST_COUNT -->4917<!-- /CAST_TEST_COUNT --> test cases) cover hooks, migrations,
 guard logic, event emission and memory persistence, including tests that prove destructive operations
 **refuse**.
 
@@ -314,7 +314,7 @@ and Ubuntu in different workflows; the badge above tracks the Ubuntu suite.
 
 **Agent behavior is tested too.** `cast eval` runs a corpus in `evals/cases/<agent>/*.yaml` mined from real
 failures (missed bugs, false `DONE`s, ignored scope), with three-outcome graders, an LLM-judge grader, and
-`pass@k` for probabilistic behavior: `cast eval list && cast eval run --all && cast eval report`.
+`pass@k` for probabilistic behavior: `cast eval list && cast eval run <eval-id> --output-file <file> && cast eval report`.
 
 ## Cost, measured honestly
 

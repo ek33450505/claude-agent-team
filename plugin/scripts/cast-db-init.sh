@@ -820,7 +820,7 @@ FILE_WRITES_TABLE
   _columns_added=1
 fi
 
-# managed_agent_invocations: Managed Agents telemetry (writer: cast-managed-agent.sh)
+# managed_agent_invocations: Managed Agents telemetry (no writer; shim retired v10.13.0, table kept)
 if ! sqlite3 "$DB_PATH" ".tables" 2>/dev/null | grep -q "managed_agent_invocations"; then
   sqlite3 "$DB_PATH" <<'MANAGED_AGENT_INVOCATIONS_TABLE'
 CREATE TABLE IF NOT EXISTS managed_agent_invocations (

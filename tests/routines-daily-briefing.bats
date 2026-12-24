@@ -63,7 +63,7 @@ teardown() {
   mock_agent="$(mktemp -d)/mock-agent.sh"
   cat > "$mock_agent" <<'MOCK'
 #!/usr/bin/env bash
-# Mock cast-managed-agent.sh: prints fixture output, exits 0.
+# Mock dispatch command: prints fixture output, exits 0.
 echo "Mock briefing for agent: $1"
 echo "Prompt length: ${#2}"
 echo "Generated: $(date -u +%Y-%m-%dT%H:%M:%SZ)"

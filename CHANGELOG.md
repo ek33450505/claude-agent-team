@@ -17,6 +17,10 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 - **Four hooks:** `cast-plan-resume-hook.sh` (SessionStart), `cast-task-created-hook.sh`, `cast-teammate-idle-hook.sh` and
   `cast-task-completed-hook.sh`. `teammate_runs` and `swarm_sessions` get no new rows. No table or row was dropped.
 - 27 Neon tool names from the ask list. Wildcards in the same list already cover each one, so the prompts stay the same.
+- **The managed-agents shim** (`cast-managed-agent.sh`) and the `cast dispatch` command. `cast dispatch` now exits 2 and
+  says what to use. `cast eval run` and `cast eval record` now need `--output-file`. LLM judge graders need
+  `CAST_EVAL_JUDGE_CMD`; without it they count as skipped or as an error, never as passed or failed.
+  The `managed_agent_invocations` table and its rows are kept.
 - **The automatic "auto-rule" memories.** `cast-memory-escalation.sh` counted words in code reviews at session end; its notes were never retrieved.
 - Two dead settings: the `CAST_ORCHESTRATE_ACTIVE` switch in the post-tool hook, which nothing set, and
   `CLAUDE_CODE_SCRIPT_CAPS=100`, which limited nothing. The config-change guard still flags a project that sets the latter.

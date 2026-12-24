@@ -1119,6 +1119,15 @@ assert not left, left
   assert_success
 }
 
+@test "Install: the retired managed-agents shim is removed from an existing install" {
+  run_install
+  printf '#!/bin/bash\nexit 0\n' > "$HOME/.claude/scripts/cast-managed-agent.sh"
+
+  run run_install
+  assert_success
+  [ ! -e "$HOME/.claude/scripts/cast-managed-agent.sh" ] || { echo "FAIL: retired shim still present" >&2; return 1; }
+}
+
 @test "Install: a retired script still mentioned in settings.json is kept with a warning" {
   run_install
   plant_retired_scripts

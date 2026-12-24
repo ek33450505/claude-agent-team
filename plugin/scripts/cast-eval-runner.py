@@ -29,12 +29,11 @@ import shlex
 import sqlite3
 import subprocess
 import sys
-import tempfile
 import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, NoReturn, Optional, Tuple
 
 # Add the scripts directory to sys.path so cast_db can be imported.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -152,9 +151,9 @@ def _substitute(
     files committed to the CAST repo).
 
     Available placeholders:
-      {output_file}   — path to temp file containing captured agent response
+      {output_file}   — path to the --output-file containing the agent response
       {output}        — agent response as a string (for LLM judge prompts)
-      {agent_run_id}  — agent_runs.agent_id from live dispatch ('' in --output-file mode)
+      {agent_run_id}  — always '' (live dispatch was retired in v10.13.0)
       {session_id}    — current CAST session ID
       {agent}         — the eval case's target agent name (e.g. 'backend-writer')
       {since}         — run start time as ISO8601 UTC string (for time-windowed DB queries)
@@ -245,16 +244,16 @@ def _parse_verdict(judge_response: str) -> str:
     return 'unverified'
 
 
-def _invoke_judge(prompt: str, model: str, repo_dir: Path) -> str:
+def _invoke_judge(prompt: str) -> str:
     """Invoke the LLM judge with the given prompt. Returns the raw text response.
 
     Testability hook: if CAST_EVAL_JUDGE_CMD is set, runs that shell command
     with the prompt on stdin and reads its stdout as the judge response. Tests
     set this to a stub like 'echo "Verdict: confirmed"'.
 
-    Real path: dispatches via `cast dispatch --managed <model> <prompt>`.
-    On any failure, returns empty string (caller maps to 'unverified' / error).
-    No fallback amplification — direct call only.
+    Without it there is no live judge (retired in v10.13.0): a note goes to
+    stderr and the result is empty. An empty string (also returned if the stub
+    fails) is mapped by the caller to 'unverified', never to pass or fail.
     """
     judge_cmd = os.environ.get('CAST_EVAL_JUDGE_CMD', '')
     if judge_cmd:
@@ -274,27 +273,11 @@ def _invoke_judge(prompt: str, model: str, repo_dir: Path) -> str:
         except Exception:
             return ''
 
-    # Real dispatch path — same mechanism as _live_dispatch.
-    import shutil as _shutil
-    cast_bin = repo_dir / 'bin' / 'cast'
-    if not cast_bin.exists():
-        cast_path = _shutil.which('cast')
-        if cast_path:
-            cast_bin = Path(cast_path)
-        else:
-            return ''
-
-    try:
-        result = subprocess.run(
-            [str(cast_bin), 'dispatch', '--managed', model, prompt],
-            capture_output=True,
-            text=True,
-            timeout=60,
-            cwd=str(repo_dir),
-        )
-        return (result.stdout + result.stderr).strip()
-    except Exception:
-        return ''
+    print(
+        'NOTE: no live judge is available (set CAST_EVAL_JUDGE_CMD).',
+        file=sys.stderr,
+    )
+    return ''
 
 
 def _run_llm_judge_grader(
@@ -305,7 +288,6 @@ def _run_llm_judge_grader(
     session_id: str,
     agent: str,
     since: str,
-    repo_dir: Path,
 ) -> dict:
     """Handle the llm_judge grader type.
 
@@ -321,7 +303,6 @@ def _run_llm_judge_grader(
     """
     grader_id = grader.get('id', 'unknown')
     on_error = grader.get('on_error', 'error')
-    model = grader.get('model', 'haiku')
     votes = max(1, int(grader.get('votes', 1)))
     # refutations_required defaults to strict majority (ceil(votes/2))
     default_refutations = (votes // 2) + 1
@@ -346,7 +327,7 @@ def _run_llm_judge_grader(
 
     # Sequential execution, capped at 4 concurrent per design (default votes=1).
     for _ in range(min(votes, 4)):
-        response = _invoke_judge(judge_prompt, model, repo_dir)
+        response = _invoke_judge(judge_prompt)
         verdict = _parse_verdict(response) if response else 'unverified'
         verdicts.append(verdict)
 
@@ -439,7 +420,6 @@ def _run_grader(
             session_id=session_id,
             agent=agent,
             since=since,
-            repo_dir=repo_dir,
         )
     elif grader_type != 'programmatic':
         return {
@@ -702,71 +682,16 @@ def _dry_run(eval_case: dict, cases_dir: Path, repo_dir: Path) -> int:
     return 0
 
 
-# ── Live dispatch ──────────────────────────────────────────────────────────────
+# ── Live dispatch (retired) ──────────────────────────────────────────────────
 
-def _live_dispatch(eval_case: dict, repo_dir: Path) -> Tuple[str, str]:
-    """Attempt live dispatch via `cast dispatch --managed <agent> "<trigger>"`.
-
-    Returns (agent_run_id, captured_output).
-
-    IMPORTANT: live dispatch requires a Managed Agents API key and wired CAST
-    infra.  This path is best-effort in Phase A/B.  The --output-file path is the
-    PRIMARY deterministic path used by tests.  If dispatch fails, the runner
-    exits with a clear message rather than silently recording a bad result.
-    """
-    import shutil as _shutil
-
-    cast_bin = repo_dir / 'bin' / 'cast'
-    if not cast_bin.exists():
-        cast_path = _shutil.which('cast')
-        if cast_path:
-            cast_bin = Path(cast_path)
-        else:
-            print(
-                'ERROR: Live dispatch requires the cast CLI.\n'
-                '  Use --output-file <path> for deterministic, zero-cost runs.',
-                file=sys.stderr,
-            )
-            sys.exit(_EXIT_ERROR)
-
-    agent = eval_case.get('agent', '')
-    trigger = eval_case.get('trigger', '').strip()
-
-    print(f'Dispatching agent: {agent} ...', file=sys.stderr)
-    try:
-        result = subprocess.run(
-            [str(cast_bin), 'dispatch', '--managed', agent, trigger],
-            capture_output=True,
-            text=True,
-            timeout=150,
-            cwd=str(repo_dir),
-        )
-        combined = (result.stdout + result.stderr).strip()
-        if result.returncode != 0:
-            print(
-                f'WARNING: cast dispatch returned exit {result.returncode}.\n'
-                f'  Live dispatch may be unavailable (no Managed Agent API key).\n'
-                f'  Use --output-file for deterministic runs.',
-                file=sys.stderr,
-            )
-        # fake-success-ok — return the output (even if dispatch errored); graders apply
-        # on_error policy for DB-check graders.  The WARNING above surfaces the failure.
-        return ('', combined)
-
-    except subprocess.TimeoutExpired:
-        print(
-            'ERROR: Live dispatch timed out after 150s.\n'
-            '  Use --output-file for deterministic runs.',
-            file=sys.stderr,
-        )
-        sys.exit(_EXIT_ERROR)
-    except Exception as exc:
-        print(
-            f'ERROR: Live dispatch failed: {exc}\n'
-            f'  Use --output-file for deterministic runs.',
-            file=sys.stderr,
-        )
-        sys.exit(_EXIT_ERROR)
+def _live_dispatch() -> NoReturn:
+    """Refuse: live dispatch was retired. Exits, so no result is ever recorded."""
+    print(
+        'ERROR: Live dispatch was retired in v10.13.0 with `cast dispatch --managed`.\n'
+        '  Use --output-file <path>.',
+        file=sys.stderr,
+    )
+    sys.exit(_EXIT_ERROR)
 
 
 # ── Run a single eval case (with pass@k support) ──────────────────────────────
@@ -809,7 +734,6 @@ def _run_case(
         start_time = time.monotonic()
 
         agent_run_id = ''
-        tmp_file_path: Optional[str] = None
 
         if output_file_path:
             # Primary (deterministic) path: read agent output from a provided file.
@@ -825,15 +749,7 @@ def _run_case(
                 )
                 return (_STATUS_ERROR, _EXIT_ERROR)
         else:
-            # Live dispatch path (best-effort in Phase A/B).
-            agent_run_id, captured_output = _live_dispatch(eval_case, repo_dir)
-            tmp = tempfile.NamedTemporaryFile(
-                mode='w', suffix='.txt', delete=False, prefix='cast_eval_'
-            )
-            tmp.write(captured_output)
-            tmp.close()
-            tmp_file_path = tmp.name
-            actual_output_file = tmp_file_path
+            _live_dispatch()
 
         # Save recording to evals/recordings/ on attempt 1 if requested.
         if recording_dir is not None and attempt_num == 1:
@@ -847,46 +763,41 @@ def _run_case(
             except OSError as exc:
                 print(f'WARNING: Could not save recording to {rec_file}: {exc}', file=sys.stderr)
 
-        try:
-            # ── Run graders ────────────────────────────────────────────────────
-            grader_results: List[dict] = []
-            for grader in eval_case.get('graders', []):
-                r = _run_grader(
-                    grader=grader,
-                    output_file=actual_output_file,
-                    output=captured_output,
-                    agent_run_id=agent_run_id,
-                    session_id=os.environ.get('CAST_SESSION_ID', ''),
-                    agent=eval_agent,
-                    since=since,
-                    repo_dir=repo_dir,
-                )
-                grader_results.append(r)
-
-            attempt_status = _worst_status(grader_results)
-            ended_at = datetime.now(timezone.utc).isoformat()
-            duration_ms = int((time.monotonic() - start_time) * 1000)
-
-            if attempt_status == _STATUS_PASS:
-                pass_count += 1
-
-            last_grader_results = grader_results
-            last_attempt_status = attempt_status
-
-            is_final = (attempt_num == k)
-            final_pass_at_k = (pass_count / k) if is_final else None
-
-            _record_eval_run(
-                eval_case, grader_results, attempt_status, agent_run_id,
-                started_at, ended_at, duration_ms,
-                attempt=attempt_num,
-                pass_at_k=final_pass_at_k,
-                k=k,
+        # ── Run graders ────────────────────────────────────────────────────
+        grader_results: List[dict] = []
+        for grader in eval_case.get('graders', []):
+            r = _run_grader(
+                grader=grader,
+                output_file=actual_output_file,
+                output=captured_output,
+                agent_run_id=agent_run_id,
+                session_id=os.environ.get('CAST_SESSION_ID', ''),
+                agent=eval_agent,
+                since=since,
+                repo_dir=repo_dir,
             )
+            grader_results.append(r)
 
-        finally:
-            if tmp_file_path and Path(tmp_file_path).exists():
-                os.unlink(tmp_file_path)
+        attempt_status = _worst_status(grader_results)
+        ended_at = datetime.now(timezone.utc).isoformat()
+        duration_ms = int((time.monotonic() - start_time) * 1000)
+
+        if attempt_status == _STATUS_PASS:
+            pass_count += 1
+
+        last_grader_results = grader_results
+        last_attempt_status = attempt_status
+
+        is_final = (attempt_num == k)
+        final_pass_at_k = (pass_count / k) if is_final else None
+
+        _record_eval_run(
+            eval_case, grader_results, attempt_status, agent_run_id,
+            started_at, ended_at, duration_ms,
+            attempt=attempt_num,
+            pass_at_k=final_pass_at_k,
+            k=k,
+        )
 
     # ── Aggregate pass@k result ────────────────────────────────────────────────
     final_pass_at_k_val = pass_count / k
@@ -1039,12 +950,12 @@ def cmd_report(args) -> int:
 # ── Subcommand: record ─────────────────────────────────────────────────────────
 
 def cmd_record(args) -> int:
-    """Run an eval live and save the agent transcript to evals/recordings/.
+    """Grade an agent transcript and save a copy to evals/recordings/.
 
     Recording path: evals/recordings/<eval-id>-<timestamp>.txt
     Also grades the response and writes eval_runs normally.
 
-    --output-file: bypasses live dispatch (for testing).
+    --output-file is required: live dispatch was retired in v10.13.0.
     """
     cases_dir = _get_eval_cases_dir()
     repo_dir = _get_repo_dir()
@@ -1163,8 +1074,12 @@ def cmd_run(args) -> int:
         print(f'{"EVAL ID":<52} STATUS')
         for eid, status in run_results:
             print(f'{eid:<52} {status.upper()}')
-        passed = sum(1 for _, s in run_results if s in (_STATUS_PASS, _STATUS_SKIP))
-        print(f'\n{passed}/{len(run_results)} passed')
+        passed = sum(1 for _, s in run_results if s == _STATUS_PASS)
+        skipped = sum(1 for _, s in run_results if s == _STATUS_SKIP)
+        summary = f'\n{passed}/{len(run_results)} passed'
+        if skipped:
+            summary += f', {skipped} skipped'
+        print(summary)
 
     return overall_exit
 
@@ -1186,8 +1101,8 @@ def main() -> int:
     )
     run_p.add_argument(
         '--output-file', dest='output_file', metavar='PATH',
-        help='Read agent output from this file (deterministic, zero-cost — '
-             'primary path for tests and CI)',
+        help='Read agent output from this file (required except with --dry-run; '
+             'live dispatch is retired)',
     )
     run_p.add_argument(
         '--dry-run', dest='dry_run', action='store_true',
@@ -1223,11 +1138,11 @@ def main() -> int:
     )
 
     # cast eval record (Phase B)
-    record_p = sub.add_parser('record', help='Run eval live and save agent transcript')
+    record_p = sub.add_parser('record', help='Grade an agent transcript and save a recording of it')
     record_p.add_argument('eval_id', help='Eval case ID to run and record')
     record_p.add_argument(
         '--output-file', dest='output_file', metavar='PATH',
-        help='Read agent output from this file instead of live dispatch (for testing)',
+        help='Read agent output from this file (required; live dispatch is retired)',
     )
 
     args = parser.parse_args()

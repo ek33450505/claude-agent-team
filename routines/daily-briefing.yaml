@@ -11,8 +11,5 @@ prompt_template: |
 output_dir: "~/.claude/routines-output/daily-briefing"
 enabled: true
 notes: |
-  Requires ANTHROPIC_API_KEY env var OR macOS Keychain entry under service
-  'anthropic-api-key' for cast-managed-agent.sh dispatch. First cron firing
-  will set last_run_status=failure until that's configured. Run
-  `security add-generic-password -s anthropic-api-key -a "$USER" -w '<key>'`
-  to register, then `cast routines trigger daily-briefing` to verify.
+  Runs locally through the `claude` command under your Claude Code login, without
+  permission prompts (see docs/routines.md); no API key setup. Run `cast routines trigger daily-briefing` to verify.

@@ -26,7 +26,6 @@ no-op or error on older builds.
 | Trail of Bits security skills | v2.1.118+ | `/plugin marketplace add trailofbits/skills` |
 | `CLAUDE_SUBPROCESS` env var | ~v1.5 | Set to `1` inside subagent context; required for hook loop guard |
 | `CLAUDE_ENV_FILE` env var | ~v2.0 | Optional; hooks write env vars for session continuity |
-| `managed-agents-2026-04-01` API beta | API only | Managed Agents run on Anthropic infrastructure; not a Claude Code version gate |
 | `initialPrompt` agent frontmatter | ~v2.0 | Auto-loads context on first agent turn |
 | Extended thinking budgets | ~v2.0 | Per-agent `thinking` token allocations in frontmatter |
 | `defaultMode: auto` frontmatter | ~v2.1 | CC changelog 2.1.292 fixed subagents with `permissionMode: auto` entering auto mode when it is unavailable; not re-probed in CAST |

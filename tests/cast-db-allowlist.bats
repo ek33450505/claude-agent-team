@@ -108,7 +108,7 @@ PYEOF
 # ---------------------------------------------------------------------------
 
 @test "allowlist: managed_agent_invocations is in ALLOWED_TABLES and db_write succeeds" {
-  # Regression: managed_agent_invocations was written by cast-managed-agent.sh but not
+  # Regression: managed_agent_invocations had a writer (since retired) but was not
   # in ALLOWED_TABLES, so writes silently no-op'd. Verify it is now allowlisted and
   # a db_write to a temp schema-initialized DB succeeds.
   run python3 - <<PYEOF

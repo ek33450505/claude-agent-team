@@ -120,8 +120,8 @@ echo "CAST_PUSH_OK=1" && git push
 
 | Variable | Purpose | Set / Checked By | Notes |
 |-----------|---------|------------------|-------|
-| `CLAUDE_SUBPROCESS=1` | Framework flag: marks a process as a CAST-managed subprocess (managed agents, hook subprocesses). When set, the Write/Edit-policy engine, egress recording, and dispatch-capture are skipped (consistency + latency) — git-guard and command-guard destructive-op blocks still fire unconditionally. | CAST hook infrastructure; set by Claude Code or `cast-managed-agent.sh` | Not user-facing. Agents and scripts should never set this themselves. Most event hooks exit 0 without processing when set — but `pre-tool-guard.sh`/`cast-git-guard.py` (commit/push/stash) and `cast-command-guard.py` (mass-kill, `rm -rf`) are exceptions: their destructive-op guards run before the `CLAUDE_SUBPROCESS` check and still hard-block. |
-| `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` | Enable Claude Code's Managed Agents (beta, Anthropic feature). Set in `managed-settings.d/00-env.json`. | Claude Code runtime; stored in `managed-settings.d/00-env.json` | Not a guard bypass; a feature flag. Required for managed-agent dispatches to work. Part of the CAST plugin's managed-agents support (see `docs/managed-agents-reference.md`). |
+| `CLAUDE_SUBPROCESS=1` | Framework flag: marks a process as a CAST-managed subprocess (managed agents, hook subprocesses). When set, the Write/Edit-policy engine, egress recording, and dispatch-capture are skipped (consistency + latency) — git-guard and command-guard destructive-op blocks still fire unconditionally. | CAST hook infrastructure; set by Claude Code | Not user-facing. Agents and scripts should never set this themselves. Most event hooks exit 0 without processing when set — but `pre-tool-guard.sh`/`cast-git-guard.py` (commit/push/stash) and `cast-command-guard.py` (mass-kill, `rm -rf`) are exceptions: their destructive-op guards run before the `CLAUDE_SUBPROCESS` check and still hard-block. |
+| `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` | Enable Claude Code's experimental agent teams feature. Set in `managed-settings.d/00-env.json`. | Claude Code runtime; stored in `managed-settings.d/00-env.json` | Not a guard bypass; a feature flag. |
 | `CAST_REVIEW_BLOCK_OK=1` | Environment variable read by the approval gate (`cast_check_approvals` in `scripts/cast-events.sh`) to revert sticky-BLOCKED behaviour to newest-decision-wins | `scripts/cast-events.sh` | Set as an environment variable; no command-line invocation. The script refuses to proceed without the hatch. Recording is attempted best-effort and can fail silently. **SECURITY-RELEVANT:** This can let a later approval clear an earlier rejection; use only with explicit authorization. |
 
 ---
@@ -166,5 +166,4 @@ echo "CAST_PUSH_OK=1" && git push
 - **Hook Guard Architecture:** `scripts/pre-tool-guard.sh`, `scripts/cast-command-guard.py`
 - **Policy Engine:** `config/policies.json`, `~/.claude/config/policies.json`
 - **Git Workflow:** `~/.claude/rules/working-conventions.md` § Code Quality, Commits
-- **Managed Agents:** `docs/managed-agents-reference.md`
 - **Work Projects:** `~/.claude/rules/work-projects.md`

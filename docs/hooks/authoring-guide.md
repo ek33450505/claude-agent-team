@@ -307,9 +307,6 @@ PreToolUse/PostToolUse hook entries in CAST use both the `matcher` field and the
 **Trail of Bits Security Skills:**
 Install security audit skills via `/plugin marketplace add trailofbits/skills`. Integrated with `security` agent for enhanced vulnerability scanning. Requires Claude Code v2.1.118+.
 
-**Managed Agents & Forked Subagents (REC-04):**
-Parallel local agent dispatch via `cast-managed-agent.sh --fork` exports `CLAUDE_CODE_FORK_SUBAGENT=1` for worktree-free parallel work. Managed Agents preferred for long-running autonomously-executed tasks.
-
 **Rate Limits API (REC-05):**
 `cast-rate-check.py` snapshots `cast.db` `rate_limit_snapshots` table on SessionStart, capturing Anthropic API rate limit headroom. Surfaced in `morning-briefing` output to prevent surprise throttling.
 

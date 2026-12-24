@@ -42,9 +42,9 @@ Template variables substituted by the runner at runtime:
 
 | Variable | Value |
 |---|---|
-| `{output_file}` | Temp file containing the captured agent response |
+| `{output_file}` | The `--output-file` holding the agent response |
 | `{output}` | Agent response as string (for llm_judge prompts) |
-| `{agent_run_id}` | `agent_runs.agent_id` from the live dispatch |
+| `{agent_run_id}` | Always empty (live dispatch was retired in v10.13.0) |
 | `{session_id}` | Current session ID |
 
 ## Stub Guard
