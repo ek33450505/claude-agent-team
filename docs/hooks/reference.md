@@ -53,7 +53,7 @@ One row per hook that ships in `settings.json`. See `authoring-guide.md` for the
 
 | Script | Matcher | What it does |
 |---|---|---|
-| `cast-precompact-guard.sh` | `*` | Blocks auto-compaction if any tracked repo is dirty; manual `/compact` always passes through. |
+| `cast-precompact-guard.sh` | `*` | Blocks auto-compaction if any tracked repo is dirty; manual `/compact` and subagent compaction (payload carries `agent_id`) always pass through. |
 | `cast-precompact-memory-save.sh` | `*` | Saves a snapshot of the conversation summary before compaction (owner-only permissions). |
 
 ## PostModelSwitch hooks (1)

@@ -4,6 +4,18 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+### Changed
+- **Sessions on 1M-context models now auto-compact near 400K tokens instead of 800K.** The shipped
+  `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=80` is gone: on those models it replaced Claude Code's own window with 1M. The status
+  line percentage counts against the new window. To compact later, start with `claude --autocompact 800k`, or save a window
+  per model with `/autocompact`.
+- **The dirty-repo compaction guard no longer blocks a subagent's own compaction**, which needs Claude Code 2.1.323 or
+  later to be recognized. Automatic compaction of the main session is still blocked while a tracked repo is dirty.
+
+### Removed
+- The `safety` section of `cast-otel-report.py`. Claude Code stopped sending `claude_code.safety_event` in 2.1.312;
+  rejected tool calls are the `decision=reject` rows of the `tool_decision` section.
+
 ## [10.10.0] — 2026-12-23
 
 ### Changed

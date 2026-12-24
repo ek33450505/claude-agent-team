@@ -706,3 +706,40 @@ json.dump({"trigger": "manual", "session_id": "big-1", "transcript_path": "/x", 
   run sqlite3 "$db" "SELECT count(*) FROM compaction_events WHERE session_id='big-1'"
   assert_output "1"
 }
+
+# ---------------------------------------------------------------------------
+# 11. Subagent compaction (payload carries agent_id) is exempt; every other shape stays guarded.
+# ---------------------------------------------------------------------------
+_pg_payload() { # repo json-payload
+  run --separate-stderr bash -c "printf '%s' '$2' | CAST_EXTRA_PROJECT='$1' CAST_DB_PATH=/dev/null bash '$HOOK_SH'"
+}
+
+@test "PreCompact guard: subagent auto-compaction (agent_id) proceeds on a dirty repo" {
+  local repo="$BATS_TEST_TMPDIR/dirty-subagent"
+  _pg_dirty_repo "$repo"
+  # CONTROL: the same repo blocks without agent_id.
+  _pg_payload "$repo" '{"trigger":"auto"}'
+  assert_success
+  assert_output --regexp '"decision":[[:space:]]*"block"'
+  _pg_payload "$repo" '{"trigger":"auto","agent_id":"a1b2c3","agent_type":"backend-writer"}'
+  assert_proceeds
+}
+
+@test "PreCompact guard: auto-compaction without a non-blank string agent_id still blocks a dirty repo" {
+  local repo="$BATS_TEST_TMPDIR/dirty-no-agent" payload
+  _pg_dirty_repo "$repo"
+  for payload in '{"trigger":"auto"}' '{"trigger":"auto","agent_id":""}' \
+    '{"trigger":"auto","agent_id":"  "}' '{"trigger":"auto","agent_id":null}' \
+    '{"trigger":"auto","agent_id":7}' '{"agent_id":"a1b2c3"' \
+    'null' '[]' '"x"'; do
+    _pg_payload "$repo" "$payload"
+    assert_success
+    assert_output --regexp '"decision":[[:space:]]*"block"'
+  done
+  # Invalid UTF-8 inside a non-blank agent_id. LC_ALL=C: there a text-mode stdin read would
+  # accept the byte (surrogateescape), so only a strict decode keeps this guarded.
+  payload=$'{"trigger":"auto","agent_id":"a\xffb"}'
+  LC_ALL=C _pg_payload "$repo" "$payload"
+  assert_success
+  assert_output --regexp '"decision":[[:space:]]*"block"'
+}

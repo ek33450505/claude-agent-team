@@ -1,8 +1,11 @@
 #!/bin/bash
 # cast-precompact-guard.sh — PreCompact hook: block AUTO-compaction if any tracked repo is dirty.
 # Manual /compact always passes through — only system-triggered compaction is guarded.
+# Subagent compaction (payload has a non-blank string `agent_id`, Claude Code >= 2.1.323) also
+# passes through: its dirty tree is usually its own work in progress. In-process teammates carry
+# agent_id too, so they are exempt as well.
 # Returns {"decision":"block","reason":"..."} to stdout when dirty repos found.
-# Prints nothing (empty stdout) when clean or manual: Claude Code's top-level "decision" field
+# Prints nothing (empty stdout) when clean, manual or a subagent: Claude Code's top-level "decision" field
 # accepts only "approve"|"block", so the proceed contract is no stdout + exit 0.
 # Exit 0 always.
 
@@ -37,9 +40,17 @@ fi
 
 INPUT="$(cat 2>/dev/null || true)"
 
-# Always allow manual /compact — only guard auto-compaction
-TRIGGER="$(echo "$INPUT" | python3 -I -c "import sys,json; print(json.loads(sys.stdin.read()).get('trigger','auto'))" 2>/dev/null || echo "auto")"
-if [[ "$TRIGGER" == "manual" ]]; then
+# Allow manual /compact and subagent compaction — only guard main-session auto-compaction.
+# Python prints one fixed token, so payload text never reaches the shell. Anything unparseable
+# stays guarded (fail closed). `$(cat)` drops raw NUL bytes before the parse, as it always did;
+# valid JSON never contains them.
+ACTION="$(printf '%s' "$INPUT" | python3 -I -c '
+import json, sys
+d = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+a = d.get("agent_id")
+print("skip" if d.get("trigger") == "manual" or (isinstance(a, str) and a.strip()) else "guard")
+' 2>/dev/null || echo "guard")"
+if [[ "$ACTION" == "skip" ]]; then
   printf '%s' "$INPUT" | python3 -E -s "${HOME}/.claude/scripts/cast-precompact-log.py" 2>/dev/null || true
   # proceed: no stdout (top-level "decision" accepts only approve|block)
   exit 0

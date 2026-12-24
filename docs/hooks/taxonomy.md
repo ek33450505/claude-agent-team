@@ -17,7 +17,7 @@
 | `cast-stat-claim-guard.sh` | PreToolUse (Write/Edit) | YES — blocks README badges with wrong test counts | **(a) GATE** | YES |
 | `cast-tilde-write-guard.sh` | PreToolUse (Write/Edit) | YES — blocks literal-tilde path writes | **(a) GATE** | YES |
 | `cast-no-fake-success-guard.sh` | PreToolUse (Write/Edit) | NO — exit 0, emits warn only | **(b) OBS** | YES (async) |
-| `cast-precompact-guard.sh` | PreCompact | NO exit 2 — returns `{"decision":"block"}` JSON | **(a) GATE** (native PreCompact protocol) | YES |
+| `cast-precompact-guard.sh` | PreCompact | NO exit 2 — returns `{"decision":"block"}` JSON; subagent compaction is exempt | **(a) GATE** (native PreCompact protocol) | YES |
 | `cast-precompact-memory-save.sh` | PreCompact | exit 0 | **(b) OBS** | YES |
 | `cast-subagent-stop-hook.sh` | SubagentStop | exit 0 | **(b) OBS** | YES |
 | `post-tool-hook.sh` | PostToolUse (Write/Edit/Agent/Bash) | exit 0 (delegates to cast-post-tool.py) | **(c) ROUTING** | YES |

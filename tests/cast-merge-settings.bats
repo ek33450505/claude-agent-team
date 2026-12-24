@@ -562,3 +562,18 @@ open(sys.argv[1], "w").write("{\"modelSettings\": {\"m\": {\"effortLevel\": \"hi
   assert_success
   assert_output_json 'd["modelSettings"] == {"m": {"maxEffortLevel": "high", "effortLevel": "low"}}'
 }
+
+# ---------------------------------------------------------------------------
+# Shipped env: no auto-compact percentage override (it forces a 1M window on 1M models)
+# ---------------------------------------------------------------------------
+@test "shipped settings: neither env source sets CLAUDE_AUTOCOMPACT_PCT_OVERRIDE" {
+  run python3 -I -c '
+import json, sys
+for path in sys.argv[1:]:
+    with open(path) as fh:
+        env = json.load(fh)["env"]
+    assert isinstance(env, dict) and env, path
+    assert "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE" not in env, path
+' "$REPO_DIR/managed-settings.d/00-env.json" "$REPO_DIR/settings.json"
+  assert_success
+}
