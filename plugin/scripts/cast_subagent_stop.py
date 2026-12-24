@@ -3282,9 +3282,8 @@ def stage15_incident_record(ctx: Ctx) -> None:
 # Trust fence for stage 16's emitted block. status/summary/concerns/response_excerpt
 # are the SUBAGENT'S OWN reported prose, relayed verbatim (after redaction) into the
 # PARENT session's context on every SubagentStop. Follows the SAME preamble+fence
-# shape as scripts/cast-user-prompt-hook.sh's <memory-recall> fence (L175-189) and
-# scripts/cast-session-start-journal.sh's <journal-excerpt> fence — but this is a
-# LOWER trust tier than either: a subagent can ingest an arbitrary document, ticket,
+# shape as scripts/cast-session-start-journal.sh's <journal-excerpt> fence — but
+# this is a LOWER trust tier than that one: a subagent can ingest an arbitrary document, ticket,
 # or tool result (itself possibly prompt-injected) before it ever reports back, so
 # directive-shaped text in its report did not originate with the user or CAST.
 # trust="untrusted-agent-output" (not "background-data") names that distinction.
@@ -3298,9 +3297,9 @@ _STOP_FENCE_OPEN = '<subagent-report source="cast-subagent-stop" trust="untruste
 _STOP_FENCE_CLOSE = '</subagent-report>'
 
 # Neutralization is applied PER-FIELD to subagent-controlled text (summary, each
-# concerns entry, response_excerpt) BEFORE JSON assembly — the STRONGER convention
-# already used by scripts/cast-user-prompt-hook.sh (:161-163:
-# `_re.sub(r'</?memory-recall', '[fenced-tag]', ..., flags=_re.IGNORECASE)`),
+# concerns entry, response_excerpt) BEFORE JSON assembly — a case-insensitive
+# regex on the tag prefix
+# (`_re.sub(r'</?subagent-report', '[fenced-tag]', ..., flags=_re.IGNORECASE)`),
 # not cast-session-start-journal.sh's weaker exact-string `.replace()`, which
 # misses case variants, whitespace-before-`>`, and forged OPEN tags entirely.
 # Matching the bare `</?subagent-report` prefix (no closing `>` in the pattern)

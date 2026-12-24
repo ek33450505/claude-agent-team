@@ -43,7 +43,7 @@ no-op or error on older builds.
 | Agent teams (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`) | v2.1.178 | `TeamCreate`/`TeamDelete` removed; one implicit team per session (CC changelog 2.1.178) |
 | `permissions.defaultMode: auto` from settings | v2.1.257 | `auto`/`bypassPermissions` are ignored in project/local settings; set them in user or managed settings (settings docs; CC changelog 2.1.257) |
 | `SessionEnd` hook timeout | v2.1.268 | Hooks without a per-hook `timeout` are cancelled after 1.5 s; CAST sets `timeout: 15` in `30-hooks-session.json` (CC changelog 2.1.268) |
-| `UserPromptSubmit` before slash expansion | v2.1.299 | Hooks see the raw `/command` text; CAST's memory recall skips command-shaped prompts (CC changelog 2.1.299) |
+| `UserPromptSubmit` before slash expansion | v2.1.299 | Hooks see the raw `/command` text; CAST's per-prompt memory recall, which skipped command-shaped prompts, has since been removed (CC changelog 2.1.299) |
 | `OTEL_*` not inherited by hooks/Bash | v2.1.128 | OTel export is configured only through user-scope env (`12-otel.json`, written by `scripts/cast-otel.sh enable`) (CC changelog 2.1.128) |
 | Subagents run in background by default | v2.1.198 | Extended to all non-teammate spawns in 2.1.232; the dispatching session verifies the diff on disk before reading a verdict (CC changelog 2.1.198, 2.1.232) |
 | `PostModelSwitch` / `PreModelSwitch` hook events | v2.1.251 | CAST records `PostModelSwitch` via `cast-model-switch-hook.sh`; `PreModelSwitch` unused (CC changelog 2.1.251) |

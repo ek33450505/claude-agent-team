@@ -140,6 +140,12 @@ Full checklist moved to the **`typescript-conventions`** skill (loaded on demand
 ## Stat/Fact Verification
 - Before writing any public-facing content (LinkedIn, README, dev.to articles, announcements) that cites project stats (agent counts, test counts, line counts), verify numbers against the actual repo state — do not rely on memory or prior session context.
 
+## Finding Past Work
+
+- When a request depends on earlier work that is not in this conversation or the repo (where work was left off, a past decision, a known trap with a site or tool, an earlier incident), search the notes before acting: session handoffs in `~/.claude/resume-prompts/` and memories in `~/.claude/projects/*/memory/`.
+- Search with 1 to 3 greps for distinctive words, across projects, because the folder is not always the project the work belongs to. Open at most 3 notes, prefer the newest handoff on the topic, and treat one named `superseded-*` as history. If the files have nothing, run `cast ask "<2-4 words>" --kind distillate`: its index keeps the text of old handoffs whose files are gone.
+- Replies, status remarks and prompts that name the file to read need no search.
+
 ## Memory Verification
 
 - Auto-memory entries that name a wired hook, registered route, or flag-gated feature must be verified on disk before being relied on for new work. Memory records intent and snapshots; reality is the file system and live config.

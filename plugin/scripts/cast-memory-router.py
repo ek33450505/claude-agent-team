@@ -21,19 +21,9 @@ Output (retrieve mode):
   [{"score": 0.91, "agent": "shared", "type": "procedural", "name": "...", ...}, ...]
 """
 
-# ─── PHASE 15 CONVERGENCE MARKER ─────────────────────────────────────────────
-# Convergence target: native Claude Code auto-memory (MEMORY.md auto-load).
-# STATUS: BLOCKED — do NOT unwire this router from the UserPromptSubmit hook chain.
-# Native auto-memory is STATIC (session-start MEMORY.md load only); it cannot
-# replicate this router's DYNAMIC per-prompt FTS retrieval + relevance scoring.
-# Two-tier memory model:
-#   Tier 1 (native): MEMORY.md auto-load — static, session-start (project +
-#                    agent-memory-local/<agent>/MEMORY.md). First ~200 lines loaded.
-#   Tier 2 (this router): dynamic per-prompt FTS retrieval, scored, DB-backed.
-# Preferred WRITE path for new agent memories: agent-memory-local/<agent>/MEMORY.md.
-# Retire this router ONLY when Claude Code exposes a native per-prompt dynamic
-# context-injection API. See ~/.claude/research/2026-06-03-anthropic-devs-claude-code-convergence.md (Phase 15).
-# ─────────────────────────────────────────────────────────────────────────────
+# Memory model note: the UserPromptSubmit hook no longer calls this router
+# (per-prompt recall was removed). Native MEMORY.md auto-load covers session-start
+# memory; the modes here run only when called explicitly.
 
 import sys
 import os
@@ -46,7 +36,6 @@ import struct
 import urllib.parse
 import hashlib
 from datetime import datetime, timezone
-from typing import Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cast_db import db_query, db_execute, db_write, _connect
@@ -256,115 +245,6 @@ def _log_injection(session_id: str, prompt: str, fact_id: int, score: float,
             pass
 
 
-def _safe_int(v) -> Optional[int]:
-    """Convert v to int if possible; return None on TypeError/ValueError.
-
-    Needed because record_fts.ref_id is TEXT and incidents use UUID strings,
-    not integer PK strings. Callers that need an integer id (e.g. injection_log.fact_id
-    which is INTEGER NOT NULL) receive None and skip logging gracefully.
-    """
-    try:
-        return int(v)
-    except (TypeError, ValueError):
-        return None
-
-
-_FTS_STOPWORDS = frozenset("""
-a about above after again all also am an and any are aren as at be because been before being
-below between both but by can cannot could did do does doing down during each few for from
-further had has have having he her here hers him his how i if in into is isn it its itself just
-let like me more most my no nor not now of off on once only or other our out over own same she
-should so some such than that the their them then there these they this those through to too
-under until up very was we were what when where which while who whom why will with would you your
-yours yourself please thanks thank hey hello yes okay ok sure want need get got going
-""".split())
-_FTS_MAX_TOKENS = 12
-_FTS_MIN_TOKEN_LEN = 2
-
-
-def _select_fts_tokens(tokens: list) -> list:
-    """Bound the FTS OR-query: dedupe (case-insensitive), drop stopwords/filler and
-    tokens < 2 chars, keep at most 12 (longer first as a rarity proxy; ties keep
-    original order). Common words make bm25 score a huge result set (p95 ~1.3 s)."""
-    seen = set()
-    cand = []
-    for t in tokens:
-        low = t.lower()
-        if len(low) < _FTS_MIN_TOKEN_LEN or low in _FTS_STOPWORDS or low in seen:
-            continue
-        seen.add(low)
-        cand.append(t)
-    # Trade-off: longest-first truncation lets long filler outlive short terms; accepted for latency.
-    # sorted() is stable: equal lengths keep original order
-    return sorted(cand, key=lambda t: -len(t))[:_FTS_MAX_TOKENS]
-
-
-def retrieve_record_global(prompt: str, top_n: int = 3) -> list:
-    """Global prompt-relevance retrieval over record_fts (memories+incidents+distillates).
-
-    Verified gate applies to memories only (they carry confidence/last_validated_at);
-    incidents/distillates are injected on FTS relevance alone. Returns list of dicts:
-    {score, type, name, content, id, kind}. Silent-degrades to [] on any error.
-    """
-    # Guard: sanitize prompt and build OR-joined MATCH expression.
-    # FTS5 treats bare space-separated terms as implicit AND, which kills realistic
-    # multi-term prompts (e.g. 'settings drift fragment' requires ALL 3 in one doc → 0 hits).
-    # Wrapping each token in double-quotes and OR-joining gives per-token relevance with bm25
-    # ranking, while also neutralising any token that is an FTS5 reserved word (AND/OR/NOT/NEAR).
-    safe_prompt = sanitize_fts_query(prompt)
-    if not safe_prompt:
-        return []
-    tokens = _select_fts_tokens(safe_prompt.split())
-    if not tokens:
-        return []
-    fts_match = ' OR '.join(f'"{t}"' for t in tokens)
-
-    conn = _connect()
-    try:
-        # Guard: record_fts must exist
-        has_table = conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='record_fts'"
-        ).fetchone()
-        if not has_table:
-            return []
-
-        sql = """
-            SELECT rf.kind, rf.ref_id, rf.title, rf.body, rf.mtype, rf.rank,
-                   am.confidence AS conf, am.last_validated_at AS lva
-            FROM record_fts rf
-            LEFT JOIN agent_memories am
-              ON rf.kind='memory' AND am.id = CAST(rf.ref_id AS INTEGER)
-            WHERE record_fts MATCH ?
-              AND rf.kind IN ('memory','incident','distillate')
-              AND (rf.kind != 'memory' OR (am.confidence >= 0.5 AND am.last_validated_at IS NOT NULL))
-            ORDER BY rf.rank
-            LIMIT ?
-        """
-
-        try:
-            rows = conn.execute(sql, (fts_match, top_n)).fetchall()
-        except sqlite3.OperationalError:
-            return []
-
-        results = []
-        for row in rows:
-            kind, ref_id, title, body, mtype, rank, conf, lva = row
-            # Bounded, monotonic score: 1.0 - 1/(1+|rank|). More negative rank = stronger match = higher score.
-            score = round(1.0 - 1.0 / (1.0 + abs(rank)), 4) if rank is not None else 0.3
-            results.append({
-                'score': score,
-                'type': mtype if kind == 'memory' else kind,
-                'name': title,
-                'content': body,
-                'id': _safe_int(ref_id) if kind in ('memory', 'incident') else None,
-                'kind': kind,
-            })
-
-        return results
-    finally:
-        conn.close()
-
-
 def retrieve_memories(prompt, agent, top_n=5, type_filter=None, include_history=False, fts_only=False, agent_type=None):
     """Return top-N memories for agent, ranked by relevance. Includes shared pool and user_profile (global) facts.
 
@@ -485,8 +365,8 @@ def main():
                         help='Filter by memory type (retrieve mode)')
     parser.add_argument('--top-n', type=int, default=5,
                         help='Max memories to return in retrieve mode (default: 5)')
-    parser.add_argument('--mode', type=str, default='route', choices=['route', 'retrieve', 'retrieve-global'],
-                        help='route: return best agent; retrieve: return ranked memory list; retrieve-global: record_fts prompt-relevance retrieval')
+    parser.add_argument('--mode', type=str, default='route', choices=['route', 'retrieve'],
+                        help='route: return best agent; retrieve: return ranked memory list')
     parser.add_argument('--history', action='store_true',
                         help='Include superseded (valid_to IS NOT NULL) memories in retrieve mode')
     parser.add_argument('--fts-only', action='store_true', default=False,
@@ -524,21 +404,21 @@ def main():
         if not sys.stdin.isatty():
             prompt = sys.stdin.read().strip()
         else:
-            if args.mode in ('retrieve', 'retrieve-global'):
+            if args.mode == 'retrieve':
                 print(json.dumps([]))
             else:
                 print(null_result)
             return
 
     if not prompt:
-        if args.mode in ('retrieve', 'retrieve-global'):
+        if args.mode == 'retrieve':
             print(json.dumps([]))
         else:
             print(null_result)
         return
 
     if not os.path.exists(db_path):
-        if args.mode in ('retrieve', 'retrieve-global'):
+        if args.mode == 'retrieve':
             print(json.dumps([]))
         else:
             print(null_result)
@@ -551,7 +431,7 @@ def main():
         )
 
         if not table_rows:
-            if args.mode in ('retrieve', 'retrieve-global'):
+            if args.mode == 'retrieve':
                 print(json.dumps([]))
             else:
                 print(null_result)
@@ -601,26 +481,6 @@ def main():
                     },
                 )
 
-            print(json.dumps(output, default=str))
-            return
-
-        # --- RETRIEVE-GLOBAL MODE ---
-        if args.mode == 'retrieve-global':
-            session_id = args.session_id or os.environ.get('CAST_SESSION_ID', '')
-            global_results = retrieve_record_global(prompt, top_n=args.top_n)
-            output = []
-            for d in global_results:
-                output.append(d)
-                _log_injection(
-                    session_id=session_id,
-                    prompt=prompt,
-                    fact_id=d['id'],
-                    score=d['score'],
-                    score_breakdown_dict={
-                        'fts_rank': d.get('score', 0.0),
-                        'kind': d['kind'],
-                    },
-                )
             print(json.dumps(output, default=str))
             return
 

@@ -698,7 +698,6 @@ _SILENT_PRODUCER_TABLES = {
     'worktree_anomalies': ('detected_at', 'irregular', 30),
     'stop_failure_events': ('timestamp', 'irregular', 30),
     'dispatch_events': ('triggered_at', 'daily', 14),
-    'injection_log': ('injected_at', 'daily', 14),
     'agent_truncations': ('timestamp', 'irregular', 30),
     'memory_consolidation_runs': ('completed_at', 'weekly', 30),
 }

@@ -11,9 +11,9 @@
 
 <p align="center">
   <a href="https://github.com/ek33450505/claude-agent-team/actions/workflows/bats-ci.yml"><img src="https://github.com/ek33450505/claude-agent-team/actions/workflows/bats-ci.yml/badge.svg" alt="BATS Tests"></a>
-  <img src="https://img.shields.io/badge/version-10.11.0-blue" alt="Version">
+  <img src="https://img.shields.io/badge/version-10.12.0-blue" alt="Version">
   <img src="https://img.shields.io/badge/agents-27-green" alt="Agents">
-  <img src="https://img.shields.io/badge/tests-4966-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-4939-brightgreen" alt="Tests">
   <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="License">
   <img src="https://img.shields.io/badge/Claude_Code-plugin-blueviolet" alt="Claude Code plugin">
 </p>
@@ -43,7 +43,7 @@ See [docs/known-limitations.md](docs/known-limitations.md).
 
 ```console
 $ cast status          # real layout; spend/memory values replaced with illustrative ones
-CAST v10.11.0
+CAST v10.12.0
 ======================================================================
 Agents      27 in ~/.claude/agents/
 Hooks       30 active
@@ -62,7 +62,7 @@ Recent agents (last 5):
 `+` is a clean `DONE`; `~` is still running; `x` is `BLOCKED` or `NEEDS_CONTEXT`. In-flight rows carry no
 model or elapsed time yet. Those are written at completion, so an empty pair means *running*, not *broken*.
 
-> **Status.** Latest release **v10.11.0** (2026-12-23). Released history: [CHANGELOG.md](CHANGELOG.md).
+> **Status.** Latest release **v10.12.0** (2026-12-24). Released history: [CHANGELOG.md](CHANGELOG.md).
 
 ## See it work
 
@@ -270,7 +270,7 @@ multi-file work runs the `planner` → `/orchestrate` chain in waves. Full table
 ## Hooks
 
 Deterministic `command`-type hooks enforce; `prompt`-type hooks advise. The lifecycle: **SessionStart**
-(bootstrap, context banner, install-integrity check) → **UserPromptSubmit** (memory recall, routing) →
+(bootstrap, context banner, install-integrity check) → **UserPromptSubmit** (prompt logging, routing) →
 **PreToolUse:Bash** (commit/push/stash block, `pkill` and `rm -rf` command guard, exec-surface write guard) →
 **PreToolUse:Write|Edit** (write guards, reviewer injection) → **PostToolUse** → **SubagentStop** (truncation
 detection, Handoff validation, honesty sensors, memory write) → **PreCompact** (compaction recorder, notes whether the repo was dirty)
@@ -291,12 +291,12 @@ and **[Cast Desktop](https://github.com/ek33450505/cast-desktop)** (Tauri 2 nati
 PTY terminal). See [docs/observability/OBSERVABILITY.md](docs/observability/OBSERVABILITY.md).
 
 **Memory.** Each agent keeps domain knowledge in `~/.claude/agent-memory-local/<name>/MEMORY.md` (native
-auto-load), alongside a per-prompt router over the `agent_memories` table. A weekly routine decays, dedups,
-archives and promotes memories, and a memory recalled often decays more slowly than one nobody reads.
+auto-load), alongside an `agent_memories` table that is queried on demand. A weekly routine decays, dedups,
+archives and promotes memories.
 
 ## Testing
 
-<!-- CAST_TEST_FILE_COUNT -->265<!-- /CAST_TEST_FILE_COUNT --> BATS test files (<!-- CAST_TEST_COUNT -->4966<!-- /CAST_TEST_COUNT --> test cases) cover hooks, migrations,
+<!-- CAST_TEST_FILE_COUNT -->265<!-- /CAST_TEST_FILE_COUNT --> BATS test files (<!-- CAST_TEST_COUNT -->4939<!-- /CAST_TEST_COUNT --> test cases) cover hooks, migrations,
 guard logic, event emission and memory persistence, including tests that prove destructive operations
 **refuse**.
 
@@ -337,7 +337,7 @@ reads were **93.5%** of input-side tokens (input + cache read + cache creation).
 
 CAST does not create that saving. Prompt caching is a native platform feature, and vanilla Claude Code gets it
 without CAST. What CAST contributes is **legibility** (an auditable number instead of an opaque discount) and
-**session shape**: slim always-on rules, demand-loaded skills and stable memory injection give a stabler
+**session shape**: slim always-on rules, demand-loaded skills and stable memory files give a stabler
 cacheable prefix. That second effect is unquantified; no controlled baseline separates it from cache hits
 that would have happened anyway. See [docs/TOKEN-OPTIMIZATION.md](docs/TOKEN-OPTIMIZATION.md).
 

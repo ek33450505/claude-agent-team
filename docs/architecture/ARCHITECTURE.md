@@ -70,7 +70,7 @@ CAST wires the Claude Code hook surface into a single enforcement-and-observabil
 | Event | Script(s) | Role |
 |---|---|---|
 | `SessionStart` | `cast-session-start.sh`, `cast-plugin-bootstrap.sh`, `cast-session-start-health.sh` → `cast-install-integrity.py` | Bootstrap runtime dirs / symlinks / `cast.db`; inject the journal + context banner; install-integrity alarm (manifest, git hooks, bytecode caches) |
-| `UserPromptSubmit` | `cast-user-prompt-hook.sh` → `cast-memory-router.py`, `route.sh` | Per-prompt memory recall (FTS5) + intent routing |
+| `UserPromptSubmit` | `cast-user-prompt-hook.sh`, `route.sh` | Prompt metadata logging + intent routing |
 | `PreToolUse: Bash` | `cast-pretool-dispatch.py` (unifies `cast-egress-hook.sh`, `pre-tool-guard.sh`, `cast-command-guard.py`) | Block raw `git commit`/`push`/`stash`; block process-kills + `rm -rf` of protected roots; block Bash writes into the installed exec surface (RULE 5) |
 | `PreToolUse: Write\|Edit` | `write-guards.sh`, `pre-tool-guard.sh` | Block writes outside the declared blast radius; inject `[CAST-REVIEW]` after code edits |
 | `PostToolUse` | `post-tool-hook.sh` | Lifecycle event emission → `cast.db` |
@@ -168,20 +168,20 @@ CAST persists agent-discovered knowledge across sessions via `cast-memory-router
 
 **Save flow (SubagentStop hook):** an agent emits a `## Facts` block (pipe-delimited `name | type | content`); the SubagentStop hook extracts it; `cast-memory-router.py` validates each entry (slug name, known type, ≤500-char content) and upserts to `agent_memories` in `cast.db`. Malformed lines are skipped silently.
 
-**Retrieval flow (SessionStart / UserPromptSubmit hooks):** `cast-user-prompt-hook.sh` calls `cast-memory-router.py --query` with the prompt text; the router searches `agent_memories` (FTS5) and injects high-confidence entries into context. Agents also read their own `~/.claude/agent-memory-local/<agent>/MEMORY.md` at task start.
+**Retrieval flow:** there is no per-prompt recall. Native auto-memory loads `MEMORY.md` at session start, and agents read their own `~/.claude/agent-memory-local/<agent>/MEMORY.md` at task start. `cast-memory-router.py --mode retrieve` can query `agent_memories` when called explicitly; no hook calls it.
 
 **Memory types:** `user`, `feedback`, `project`, `reference`, `procedural`.
 
 ### Two-tier memory model
 
-CAST runs two memory tiers in parallel by design:
+CAST keeps two memory stores:
 
-| | Tier 1 — Native auto-memory | Tier 2 — Dynamic router |
+| | Tier 1 — Native auto-memory | Tier 2 — `agent_memories` |
 |---|---|---|
-| **Mechanism** | Platform-level MEMORY.md auto-load | `cast-memory-router.py` via `UserPromptSubmit` hook |
-| **Timing** | Session start only (static) | Per-prompt (dynamic) |
-| **Source** | `memory/MEMORY.md` + `agent-memory-local/<agent>/MEMORY.md` | `agent_memories` table (FTS5-indexed) |
-| **Scope** | First ~200 lines loaded by the platform | Top-N entries scored by FTS relevance + confidence |
+| **Mechanism** | Platform-level MEMORY.md auto-load | `cast.db` table (FTS5-indexed) |
+| **Timing** | Session start only (static) | On explicit query only |
+| **Source** | `memory/MEMORY.md` + `agent-memory-local/<agent>/MEMORY.md` | `## Facts` blocks |
+| **Scope** | First ~200 lines loaded by the platform | `cast ask`, `cast-memory-router.py --mode retrieve` |
 | **Write path** | Direct file edits / auto-memory | `## Facts` block → SubagentStop hook → router upsert |
 
-**Preferred WRITE path for new agent memories:** `agent-memory-local/<agent>/MEMORY.md` (Tier 1, no DB dependency). Tier 2's per-prompt FTS retrieval has no native equivalent yet, so both tiers coexist until the platform exposes a dynamic per-prompt context-injection API.
+**Preferred WRITE path for new agent memories:** `agent-memory-local/<agent>/MEMORY.md` (Tier 1, no DB dependency). The automatic per-prompt recall from Tier 2 was removed because most of what it surfaced was not useful.
