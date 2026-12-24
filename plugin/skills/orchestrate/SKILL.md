@@ -9,7 +9,7 @@ allowed-tools: [Read, Glob, Bash, Agent, Write, TaskCreate, TaskUpdate, TaskList
 
 This is the `/orchestrate` skill. It reads a plan's Agent Dispatch Manifest and executes the agent queue directly from the main session.
 
-> This skill executes plan manifests from /plan. For ad-hoc fan-out without a plan file, a native Workflow is lighter.
+> This skill executes plan manifests from the `planner` agent or plan mode. For ad-hoc fan-out without a plan file, a native Workflow is lighter.
 
 ## Arguments
 
@@ -26,7 +26,7 @@ ls -t ~/.claude/plans/*.md | head -1
 
 **If argument is `resume`:** find any checkpoint log in `~/.claude/cast/orchestrator-checkpoint-*.log`. Read the most recent one to extract the plan path and last completed batch.
 
-If no plan file can be found, output: "No plan file found in ~/.claude/plans/. Run /plan first to write one."
+If no plan file can be found, output: "No plan file found in ~/.claude/plans/. Dispatch the planner agent first to write one."
 
 ## Step 2 — Read the Manifest
 

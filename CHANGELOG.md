@@ -24,6 +24,8 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 - **The automatic "auto-rule" memories.** `cast-memory-escalation.sh` counted words in code reviews at session end; its notes were never retrieved.
 - Two dead settings: the `CAST_ORCHESTRATE_ACTIVE` switch in the post-tool hook, which nothing set, and
   `CLAUDE_CODE_SCRIPT_CAPS=100`, which limited nothing. The config-change guard still flags a project that sets the latter.
+- **The `/plan` skill.** Claude Code has its own `/plan`, which enters plan mode. For large multi-agent work, use the
+  `planner` agent and `/orchestrate`. The installer deletes `~/.claude/skills/plan`, after backing up the skills folder.
 
 ## [10.12.0] — 2026-12-24
 

@@ -61,7 +61,7 @@ run_install_personal() {
   [ -d "$HOME/.claude/skills/briefing-writer" ]
   [ -d "$HOME/.claude/skills/git-activity" ]
   [ -d "$HOME/.claude/skills/merge" ]
-  [ -d "$HOME/.claude/skills/plan" ]
+  [ -d "$HOME/.claude/skills/orchestrate" ]
 }
 
 @test "Install: retired commands/skills are absent and /cast-doctor replaces /doctor" {
@@ -70,7 +70,7 @@ run_install_personal() {
   for c in doctor feature secure test laconic merge orchestrate plan; do
     echo stale > "$HOME/.claude/commands/$c.md"
   done
-  for s in careful-mode freeze-mode wizard ship; do
+  for s in careful-mode freeze-mode wizard ship plan; do
     mkdir -p "$HOME/.claude/skills/$s"
     echo stale > "$HOME/.claude/skills/$s/SKILL.md"
   done
@@ -79,11 +79,11 @@ run_install_personal() {
   for c in doctor feature secure test laconic merge orchestrate plan; do
     [ ! -e "$HOME/.claude/commands/$c.md" ]
   done
-  for s in careful-mode freeze-mode wizard ship; do
+  for s in careful-mode freeze-mode wizard ship plan; do
     [ ! -e "$HOME/.claude/skills/$s" ]
   done
   [ -f "$HOME/.claude/commands/cast-doctor.md" ]
-  for s in laconic merge orchestrate plan; do
+  for s in laconic merge orchestrate; do
     [ -f "$HOME/.claude/skills/$s/SKILL.md" ]
   done
 }

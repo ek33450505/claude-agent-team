@@ -23,7 +23,7 @@ Display concisely: the NEXT ACTION line, then one line per item under "Optional 
 
 ### `/roadmap next`
 
-Print the `▶ NEXT ACTION` line verbatim, then the **Per-unit protocol** section. Do not start work, invoke `/plan`, or dispatch agents. The user decides when to start.
+Print the `▶ NEXT ACTION` line verbatim, then the **Per-unit protocol** section. Do not start work, start planning, or dispatch agents. The user decides when to start.
 
 ## Rules
 

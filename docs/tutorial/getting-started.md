@@ -35,7 +35,7 @@ CAST Installer (v10.12.0)
 ...
 Installation complete! (CAST v10.12.0)
 
-  Installed: <!-- CAST_AGENT_COUNT -->27<!-- /CAST_AGENT_COUNT --> agents, <!-- CAST_COMMAND_COUNT -->14<!-- /CAST_COMMAND_COUNT --> commands, <!-- CAST_SKILL_COUNT -->15<!-- /CAST_SKILL_COUNT --> skills
+  Installed: <!-- CAST_AGENT_COUNT -->27<!-- /CAST_AGENT_COUNT --> agents, <!-- CAST_COMMAND_COUNT -->14<!-- /CAST_COMMAND_COUNT --> commands, <!-- CAST_SKILL_COUNT -->14<!-- /CAST_SKILL_COUNT --> skills
 ```
 
 ### Alternative: clone + install
@@ -119,7 +119,7 @@ YAML frontmatter specifying the model and memory for that specialist.
 
 `install.sh` (run via the Homebrew libexec path or from a clone):
 1. Copied <!-- CAST_AGENT_COUNT -->27<!-- /CAST_AGENT_COUNT --> agent definition files into `~/.claude/agents/` — Claude Code loads these automatically
-2. Installed slash commands (e.g., `/commit`, `/review`, `/plan`) into `~/.claude/commands/`
+2. Installed slash commands (e.g., `/commit`, `/review`) into `~/.claude/commands/`
 3. Wired hook scripts into `~/.claude/settings.json` so hook events (SessionStart, PreToolUse, SubagentStop, etc.) fire on every session
 4. Created the `cast` CLI at `~/.local/bin/cast`
 

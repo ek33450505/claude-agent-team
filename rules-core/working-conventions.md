@@ -6,7 +6,7 @@
 - Match planning to task size:
   - **Trivial → inline-eligible** (typo, doc/comment fix, single-value non-protected-config tweak, ≤3-line doc trim): no plan. Apply it inline when all Inline tier criteria below hold; otherwise it still gets dispatch and review.
   - **Single-session-sized** (one or a few files): native plan mode and a single agent. This is the default for ordinary code work.
-  - **Genuinely multi-file, multi-hour or multi-agent** (large refactors, migrations): dispatch the `planner` agent for a plan file and Agent Dispatch Manifest, then run `/orchestrate`. The `/plan` skill is this chain, not built-in plan mode. `/orchestrate` also accepts a manifest from native plan mode. The chain costs many times the tokens, so use it only for work that fans out.
+  - **Genuinely multi-file, multi-hour or multi-agent** (large refactors, migrations): dispatch the `planner` agent for a plan file and Agent Dispatch Manifest, then run `/orchestrate`. `/orchestrate` also accepts a manifest from native plan mode. The chain costs many times the tokens, so use it only for work that fans out.
 - Lighter planning does not lighten review or dispatch: code changes, even single-line ones, go to `frontend-writer`/`backend-writer`/specialists and through the review gate.
 - Split work into tasks of 15-30 minutes. Each logical unit gets its own commit.
 - `researcher`: deep investigation, external sources, recommendations. `Explore`: fast codebase navigation and searches.
