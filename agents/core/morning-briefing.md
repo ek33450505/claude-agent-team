@@ -9,7 +9,6 @@ model: haiku
 # ── Claude Code subagent frontmatter (natively read) ──────
 initialPrompt: "Load memory index, check today's date, read last journal entry."
 maxTurns: 25
-permissionMode: bypassPermissions
 skills: [git-activity, briefing-writer, cast-conventions]
 ---
 

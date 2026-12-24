@@ -103,7 +103,7 @@ When invoked:
 - **Frequent commits:** Each logical unit gets its own commit step.
 - **Exact paths:** Never say "update the relevant file" — find the actual path.
 - **CAST agent files:** Agent definitions live in the repo at `agents/core/<name>.md` — always reference and modify the repo path, NOT the runtime copy at `~/.claude/agents/<name>.md`. `install.sh` syncs repo → runtime; editing the runtime copy directly leaves the repo out of sync.
-- **Small tasks:** Each task should be 15-30 minutes of work maximum.
+- **Small tasks:** Size a task as one logical unit: one purpose, reviewable as one diff, committed on its own.
 - **Plan complexity ceiling:** Split into sequential plans when a plan would exceed what one /orchestrate session can finish; long plans hit the session turn ceiling.
 
 ## How Manifest Execution Works

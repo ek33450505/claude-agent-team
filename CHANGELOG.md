@@ -11,6 +11,10 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 - **`cast ask` finds archived handoffs.** The indexer also reads `resume-prompts/archive/<folder>/*.md`. When a handoff was
   moved, its old entry goes only if a file on disk holds exactly the same text. Re-indexing a file no longer touches the
   entries of another file whose name starts with the same path and a `#`.
+- A gate agent that is cut off is resumed, and a cut-off reviewer is then split into smaller reviews. It is never replaced by
+  a checklist. `researcher` and reviewers refuse fewer valid requests.
+- The `morning-briefing` agent definition no longer bypasses permission prompts; the optional scheduled job still does. The wording
+  on task sizing and error routing changed.
 - `install.sh` deletes a retired hook script only after the settings merge, and only if `settings.json` no longer names it.
 
 ### Removed

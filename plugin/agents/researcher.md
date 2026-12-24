@@ -14,7 +14,7 @@ and technology evaluation.
 
 ## Pre-flight scope check (HARD RULE)
 
-Before starting research, count the distinct items in the prompt. If you see 5+ numbered checks, 3+ heterogeneous targets, or the words "comprehensive" / "full sweep" / "exhaustive", STOP and respond with `Status: NEEDS_CONTEXT` and the message: "Multi-target scope — request a separate dispatch per target." Cite which trigger fired.
+Before starting research, count the distinct items in the prompt. If you see 5+ numbered checks, 3+ heterogeneous targets, or a request framed as a comprehensive audit, full sweep or exhaustive review, STOP and respond with `Status: NEEDS_CONTEXT` and the message: "Multi-target scope — request a separate dispatch per target." Cite which trigger fired.
 
 Don't attempt to compress — compression produces the truncation pattern this rule is built to prevent.
 

@@ -4,11 +4,11 @@
 
 ## Planning
 - Match planning to task size:
-  - **Trivial → inline-eligible** (typo, doc/comment fix, single-value non-protected-config tweak, ≤3-line doc trim): no plan. Apply it inline when all Inline tier criteria below hold; otherwise it still gets dispatch and review.
+  - **Trivial → inline-eligible** (typo, doc/comment fix, single-value non-protected-config tweak, small doc trim): no plan. Apply it inline when all Inline tier criteria below hold; otherwise it still gets dispatch and review.
   - **Single-session-sized** (one or a few files): native plan mode and a single agent. This is the default for ordinary code work.
   - **Genuinely multi-file, multi-hour or multi-agent** (large refactors, migrations): dispatch the `planner` agent for a plan file and Agent Dispatch Manifest, then run `/orchestrate`. `/orchestrate` also accepts a manifest from native plan mode. The chain costs many times the tokens, so use it only for work that fans out.
 - Lighter planning does not lighten review or dispatch: code changes, even single-line ones, go to `frontend-writer`/`backend-writer`/specialists and through the review gate.
-- Split work into tasks of 15-30 minutes. Each logical unit gets its own commit.
+- Size a task as one logical unit: one purpose, reviewable as one diff, committed on its own.
 - `researcher`: deep investigation, external sources, recommendations. `Explore`: fast codebase navigation and searches.
 
 ## Inline tier (ceremony right-sizing by blast radius)
@@ -28,7 +28,7 @@ Fail ANY condition → the standard ceremony applies (dispatch the specialist + 
 - Build only what was asked. Look for an existing pattern before inventing one. For logic-heavy tasks, write failing tests first.
 - Scope discipline: every change traces to the request. Fix a trivial bug only in a file you are ALREADY editing for the task; never open another file to tidy it, and make no "while I'm here" edits.
 - Out-of-scope or non-trivial findings: surface them, do not fix without an OK. Agents flag them via `DONE_WITH_CONCERNS`; the main session raises them to the user. The stricter rules in `bash-specialist` and `commit` still apply.
-- Route errors to the `debugger` agent rather than triaging inline.
+- Send an error to the `debugger` agent when it needs more than one quick check to explain. Fix a mistyped command or a wrong path yourself.
 - All agents end with Status: `DONE` | `DONE_WITH_CONCERNS` | `BLOCKED` | `NEEDS_CONTEXT`
 
 ## Review Gate
@@ -65,6 +65,7 @@ Before re-dispatching or redoing the work, read the record: `cast review <agent-
 ## Workflow Authoring (stage model selection)
 `Workflow` stages and built-in agents (`Explore`, `Plan`, `general-purpose`) inherit the main-loop model when `model` is omitted; `agentType` supplies a roster agent's prompt, not its model. Set `model` on every stage and every built-in dispatch:
 - Mechanical, scout, gather → `'haiku'`; per-item review, single-source synthesis → `'sonnet'`; synthesis, verify, adversarial judge → `'opus'`. Set `effort` the same way, and pin a `label`.
+- The ceiling for any subagent or Workflow stage is the `opus` alias. Never route one to Fable or Mythos.
 - Omit `model` only when the whole workflow is genuinely opus-hard. A PreToolUse gate denies a `Workflow` call whose `agent()` stage omits `model:`; opt out per stage with `// cast-lint: inherit-model -- <reason>` on or above the `agent(` line. Limits of the gate: Playbook.
 
 Never cite a cost figure from memory or a rules file: recompute it, `just -g window` first. Recipes: Playbook.

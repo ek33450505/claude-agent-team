@@ -12,8 +12,9 @@ This document records framework-level limitations that are not bugs but rather c
 
 > **⚠️ Correction — 2026-08-26 (v10 SEC-3):** Point (1) above is false as of this date, and the mechanism
 > it names is narrower than it sounds. **`push`, `install` and `compact` do NOT run with
-> `bypassPermissions`** — `agents/core/morning-briefing.md:12` is the only agent in the repo carrying
-> `permissionMode: bypassPermissions` (grepped repo-wide). Separately, `bypassPermissions` does **not**
+> `bypassPermissions`** — no agent definition sets
+> `permissionMode: bypassPermissions` since v10.13.0; the `morning` and `summary` jobs in
+> `scripts/cast-cron-setup.sh` (off by default) still pass `--permission-mode bypassPermissions`. Separately, `bypassPermissions` does **not**
 > disable `permissions.ask` gates: the Claude Code docs state that tools matched by an explicit ask rule
 > are among the "actions no mode auto-approves … including `bypassPermissions`", that "Deny rules block in
 > every mode, including `bypassPermissions`", and that a PreToolUse hook exiting 2 "stops the tool call
