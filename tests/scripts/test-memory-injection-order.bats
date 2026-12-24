@@ -1,49 +1,14 @@
 #!/usr/bin/env bats
 # test-memory-injection-order.bats
-# Tests for Task 3.2 — memory injection order verification
-# Verifies that memory injection comes AFTER stable prefix (CLAUDE.md → rules → agent frontmatter)
+# Tests for cast-memory-router.py --mode retrieve output shape
 
 setup() {
-    # No setup required for this verification test
-    # We're asserting call site ordering, not runtime ordering
+    # Each test builds its own temp DB
     :
 }
 
 teardown() {
     :
-}
-
-@test "UserPromptSubmit hook calls cast-memory-router in retrieve-global mode" {
-    # Verify cast-user-prompt-hook.sh calls memory router with --mode retrieve-global
-    # (B2: hook switched from --mode retrieve --agent shared to --mode retrieve-global --top-n 3)
-    local hook_path
-    hook_path="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)/scripts/cast-user-prompt-hook.sh"
-    [ -f "$hook_path" ]
-
-    # Check that the hook uses --mode retrieve-global
-    grep -q "'--mode', 'retrieve-global'" "$hook_path" || false
-}
-
-@test "cast-user-prompt-hook.sh uses --top-n 3 for global retrieval (no --agent flag)" {
-    # B2 switched from agent-scoped retrieve to global retrieve-global with a fixed top-n.
-    # No --agent argument is passed in the new interface.
-    local hook_path
-    hook_path="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)/scripts/cast-user-prompt-hook.sh"
-    [ -f "$hook_path" ]
-
-    # Verify --top-n 3 is present
-    grep -q "'--top-n', '3'" "$hook_path" || false
-
-    # Verify --agent is no longer passed to the router call
-    ! grep -q "'--agent'" "$hook_path" || false
-}
-
-@test "cast-user-prompt-hook.sh formats memory output as context block" {
-    # Verify memory is formatted and injected as additionalContext
-    grep -q "additionalContext" scripts/cast-user-prompt-hook.sh || false
-
-    # Verify hookSpecificOutput structure
-    grep -q "hookSpecificOutput" scripts/cast-user-prompt-hook.sh || false
 }
 
 @test "cast-memory-router.py retrieve mode returns JSON array" {

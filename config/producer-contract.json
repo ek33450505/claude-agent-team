@@ -44,19 +44,19 @@
     },
     {
       "table": "agent_memories",
-      "writers": ["cast-memory-write.sh", "cast-memory-router.py:585", "cast-session-end.sh:435", "cast-memory-facts-write.py"],
+      "writers": ["cast-memory-write.sh", "cast-memory-router.py:465", "cast-session-end.sh:435", "cast-memory-facts-write.py"],
       "cadence": "per_event",
       "status": "live"
     },
     {
       "table": "injection_log",
-      "writers": ["cast-memory-router.py:243"],
+      "writers": ["cast-memory-router.py:232"],
       "cadence": "per_event",
       "status": "live"
     },
     {
       "table": "routing_events",
-      "writers": ["cast-user-prompt-hook.sh:176", "cast-model-switch-hook.sh:89", "cast_subagent_stop.py:3067", "cast-db-log.py (via cast-events.sh, cast-parallel.sh)"],
+      "writers": ["cast-user-prompt-hook.sh:177", "cast-model-switch-hook.sh:89", "cast_subagent_stop.py:3067", "cast-db-log.py (via cast-events.sh, cast-parallel.sh)"],
       "cadence": "per_event",
       "status": "live"
     },

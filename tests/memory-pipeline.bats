@@ -3,7 +3,6 @@
 #
 # Test coverage:
 #   - Task 3.1: SubagentStop hook writes ## Facts blocks to agent_memories
-#   - Task 3.2: UserPromptSubmit hook retrieves memories and injects as context
 #   - Deduplication: duplicate Facts are updated, not inserted
 #   - Schema resilience: graceful handling of missing agent_memories table
 
@@ -11,10 +10,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BATS_TEST_FILENAME}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 TEST_DB="${BATS_TMPDIR}/test-cast-memory-${RANDOM}.db"
 STOP_HOOK="${REPO_ROOT}/scripts/cast-subagent-stop-hook.sh"
-PROMPT_HOOK="${REPO_ROOT}/scripts/cast-user-prompt-hook.sh"
 ROUTER="${REPO_ROOT}/scripts/cast-memory-router.py"
 INIT_SCRIPT="${REPO_ROOT}/scripts/cast-db-init.sh"
-ROUTER_BACKUP="${BATS_TMPDIR}/cast-memory-router-backup-$$.py"
 
 # Helper: build a valid SubagentStop JSON payload from a response string.
 # Uses Python json.dumps to ensure multiline strings are properly escaped.
@@ -162,59 +159,6 @@ name: dup-test | type: project | content: Version 2 of this fact.
     # Old superseded row still contains Version 1 (audit trail proof that old content was NOT destroyed)
     local old_content=$(sqlite3 "${TEST_DB}" "SELECT content FROM agent_memories WHERE agent='agent-x' AND name='dup-test' AND valid_to IS NOT NULL")
     [[ "$old_content" =~ "Version 1" ]] || { echo "Old superseded row does not contain Version 1"; exit 1; }
-}
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Test 3: UserPromptSubmit hook: memory router called (smoke test with mocked router)
-# ──────────────────────────────────────────────────────────────────────────────
-
-@test "UserPromptSubmit hook: retrieves memories when router is present" {
-    # Create a mock router script that returns test data
-    local mock_router="${BATS_TMPDIR}/mock-cast-memory-router.py"
-    cat > "${mock_router}" <<'PYTHON'
-#!/usr/bin/env python3
-import json, sys
-# Mock return: always return one memory regardless of input
-data = [
-    {
-        "score": 0.85,
-        "agent": "shared",
-        "type": "project",
-        "name": "test-memory",
-        "content": "This is a test memory from the router."
-    }
-]
-print(json.dumps(data))
-PYTHON
-    chmod +x "${mock_router}"
-
-    # Temporarily replace router with mock (save real router to temp backup first)
-    local hook_dir="$(dirname "${PROMPT_HOOK}")"
-    cp "${hook_dir}/cast-memory-router.py" "${ROUTER_BACKUP}"
-    cp "${mock_router}" "${hook_dir}/cast-memory-router.py"
-
-    # Create UserPromptSubmit payload
-    local payload=$(cat <<EOF
-{
-    "session_id": "test-session",
-    "prompt": "What is the project structure?"
-}
-EOF
-)
-
-    # Run the hook and capture output
-    local output
-    export CAST_DB_PATH="${TEST_DB}"
-    output=$(echo "$payload" | bash "${PROMPT_HOOK}" 2>/dev/null || true)
-
-    # Restore original router from backup
-    cp "${ROUTER_BACKUP}" "${hook_dir}/cast-memory-router.py" 2>/dev/null || true
-
-    # Verify hook output contains hookSpecificOutput with additionalContext
-    if [ -n "$output" ]; then
-        # Output should be valid JSON with hookSpecificOutput
-        echo "$output" | python3 -c "import sys, json; d = json.load(sys.stdin); assert 'hookSpecificOutput' in d, 'No hookSpecificOutput'; print('OK')" 2>/dev/null || true
-    fi
 }
 
 # ──────────────────────────────────────────────────────────────────────────────

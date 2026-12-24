@@ -4,6 +4,16 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+### Changed
+- **Past work is searched on demand.** A new rule, "Finding Past Work", tells Claude to search session handoffs and memories
+  when a request depends on earlier work, and to fall back to `cast ask`.
+- This repo's review rule: fix findings that affect correctness or security, and log the rest.
+
+### Removed
+- **The automatic memory recall on every prompt.** Measured on 78 real prompts, 16 of the 231 notes it showed were useful, and
+  it stayed silent for 1 of the 52 prompts that needed nothing. The UserPromptSubmit hook still logs prompt metadata. The
+  router's `retrieve-global` mode is gone. No table was dropped.
+
 ## [10.11.0] — 2026-12-23
 
 ### Changed
