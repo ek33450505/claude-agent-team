@@ -4,6 +4,17 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+### Changed
+- **Egress notes appear only when a credential is involved.** Every plain `curl` and every MCP server missing from the policy
+  used to add a warning to the session. Now only a credential file read, or a network command that names a credential file,
+  does. The egress ledger still records the calls it recorded before, except a `Read` whose path is over 4096 characters.
+- `install.sh` deletes a retired hook script only after the settings merge, and only if `settings.json` no longer names it.
+
+### Removed
+- **Four hooks:** `cast-plan-resume-hook.sh` (SessionStart), `cast-task-created-hook.sh`, `cast-teammate-idle-hook.sh` and
+  `cast-task-completed-hook.sh`. `teammate_runs` and `swarm_sessions` get no new rows. No table or row was dropped.
+- 27 Neon tool names from the ask list. Wildcards in the same list already cover each one, so the prompts stay the same.
+
 ## [10.12.0] — 2026-12-24
 
 ### Changed

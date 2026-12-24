@@ -41,7 +41,7 @@ The two tables answer slightly different questions. Kept separate to preserve wr
 
 ## Swarm tables (closes Correction #21)
 
-`swarm_sessions` and `teammate_runs` are dormant — the `/swarm` writers were retired in v9. Tables are retained as historical schema record; zero rows is CORRECT. The /db browser should show a tooltip indicating "dormant — /swarm writers retired in v9."
+`swarm_sessions` and `teammate_runs` have no writer — the `/swarm` writers were retired in v9 and the Agent Teams hooks in v10.13.0. Tables are retained as historical record; zero rows is CORRECT on a new install. The /db browser should show a tooltip indicating "dormant — /swarm writers retired in v9."
 
 `teammate_messages` was **retired in v9 Phase C (U7a)** — removed from canonical schema (`cast-db-init.sh`) and all script references. Physical DROP from the live DB is a separate gated maintenance step (the empty table may linger on existing installs; `cast-db-contract.py` stays GREEN once all code references are removed).
 

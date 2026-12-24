@@ -31,13 +31,12 @@
 | `cast-session-end.sh` | Stop + SessionEnd | exit 0 | **(b) OBS** | YES |
 | `cast-stop-failure-hook.sh` | StopFailure | exit 0 | **(b) OBS** | YES |
 | `cast-subagent-start-hook.sh` | SubagentStart | exit 0 | **(b) OBS** | YES |
-| `cast-task-created-hook.sh` | TaskCreated | exit 0 | **(b) OBS** | YES |
 
 ---
 
 ## Deferred / Experimental
 
-`TaskCompleted` and `TeammateIdle` events require the experimental **Agent Teams** flag. No quality gates depend on these events today. All gate work against these events is deferred until Agent Teams reaches GA. Do not add hooks targeting these events to the live runtime.
+CAST wires no hook to `TaskCreated`, `TaskCompleted` or `TeammateIdle`; the recorders for them were retired in v10.13.0. `TaskCompleted` and `TeammateIdle` need the experimental **Agent Teams** flag.
 
 ---
 

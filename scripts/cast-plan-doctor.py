@@ -770,9 +770,9 @@ def mode_default(
 def read_active_plan_marker() -> Optional[Path]:
     """Return the path named on the first line of the active-plan marker.
 
-    The marker holds a single line: the absolute path to the active plan (the
-    same format cast-plan-resume-hook.sh reads). Returns None when the marker is
-    missing, unreadable or empty. Does NOT check that the path exists.
+    The marker holds a single line: the absolute path to the active plan.
+    Returns None when the marker is missing, unreadable or empty. Does NOT
+    check that the path exists.
     """
     try:
         content = ACTIVE_PLAN_MARKER.read_text(encoding="utf-8").strip()

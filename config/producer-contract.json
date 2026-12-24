@@ -105,21 +105,21 @@
     },
     {
       "table": "swarm_sessions",
-      "writers": ["cast-teammate-idle-hook.sh:88", "cast-task-completed-hook.sh:88"],
-      "cadence": "per_event",
-      "status": "live",
-      "notes": "closer: cast-session-end.sh; reaper: cast-abandon-stale-runs.py; closer added 2026-07-03"
+      "writers": [],
+      "cadence": "none",
+      "status": "dead_writer_retired",
+      "notes": "writers retired v10.13.0 (TeammateIdle/TaskCompleted hooks); old rows kept; closer: cast-session-end.sh; reaper: cast-abandon-stale-runs.py"
     },
     {
       "table": "teammate_runs",
-      "writers": ["cast-teammate-idle-hook.sh", "cast-task-completed-hook.sh"],
-      "cadence": "per_event",
-      "status": "live",
-      "notes": "TeammateIdle keyed by name from 2026-07-03"
+      "writers": [],
+      "cadence": "none",
+      "status": "dead_writer_retired",
+      "notes": "writers retired v10.13.0 (TeammateIdle/TaskCompleted hooks); old rows kept"
     },
     {
       "table": "task_queue",
-      "writers": ["cast-queue-add.sh:168", "cast-task-created-hook.sh:95"],
+      "writers": ["cast-queue-add.sh:168"],
       "cadence": "per_event",
       "status": "live",
       "notes": "write-only by design; consumer removed v9 I9"

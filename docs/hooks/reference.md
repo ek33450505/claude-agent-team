@@ -94,11 +94,6 @@ One row per hook that ships in `settings.json`. See `authoring-guide.md` for the
 |---|---|---|
 | `cast-stop-failure-hook.sh` | `*` | Logs stop-failure events to `cast.db` and fires a macOS desktop notification when a subagent fails due to API errors or rate limits. |
 
-## TaskCreated hooks (1)
-
-| Script | Matcher | What it does |
-|---|---|---|
-| `cast-task-created-hook.sh` | `*` | Logs background agent task creation events to `cast/events/` and `cast.db`. |
 
 ## How hooks get installed
 

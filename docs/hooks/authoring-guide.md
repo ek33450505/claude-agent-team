@@ -206,7 +206,6 @@ managed-settings.d/
   20-hooks-telemetry.json # Observability hooks
   25-hooks-security.json  # PreToolUse security gates
   30-hooks-session.json   # SessionStart
-  40-hooks-tasks.json     # SubagentStop, PostToolUse
 ```
 
 Fragment format:
