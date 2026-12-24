@@ -67,7 +67,6 @@ class SectionTests(_Base):
         rows = rep.tool_decision(self.conn, self.cutoff())
         by = {(r['classifier_verdict'], r['decision']): r['n'] for r in rows}
         self.assertEqual(by, {('allow', 'accept'): 2, ('-', 'reject'): 1})
-        self.assertEqual(rep.reject_count(rows), 1)
 
     def test_cache_split_per_day(self):
         d1, d2 = _ts(1), _ts(0)
@@ -116,27 +115,19 @@ class SectionTests(_Base):
         rows = rep.tool_decision(self.conn, self.cutoff(7))
         self.assertEqual(sum(r['n'] for r in rows), 1)
 
-    def test_safety_count(self):
-        self.assertEqual(rep.safety(self.conn, self.cutoff())[0]['safety_events'], 0)
-        self.add('safety_event', {})
-        self.assertEqual(rep.safety(self.conn, self.cutoff())[0]['safety_events'], 1)
-
 
 class CliTests(_Base):
-    def test_safety_zero_mentions_proxy(self):
-        self.add('tool_decision', {'decision': 'reject', 'permission_mode': 'auto'})
+    def test_removed_safety_section_is_arg_error(self):
         p = self.run_cli('--section', 'safety')
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertIn('safety_events: 0', p.stdout)
-        self.assertIn('proxy', p.stdout)
-        self.assertIn('Rejects in window: 1', p.stdout)
-        self.assertNotIn('== tool_decision', p.stdout)
-
-    def test_safety_one(self):
+        self.assertEqual(p.returncode, 1)
+        self.assertEqual(p.stdout, '')
+        self.assertIn('invalid choice', p.stderr)
+        self.assertIn('safety', p.stderr)
         self.add('safety_event', {})
-        p = self.run_cli('--section', 'safety')
-        self.assertIn('safety_events: 1', p.stdout)
-        self.assertNotIn('proxy', p.stdout)
+        default = self.run_cli()
+        self.assertEqual(default.returncode, 0, default.stderr)
+        self.assertIn('== tool_decision', default.stdout)
+        self.assertNotIn('safety', default.stdout)
 
     def test_empty_table(self):
         p = self.run_cli()

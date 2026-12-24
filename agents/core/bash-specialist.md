@@ -73,7 +73,7 @@ Hard-blocked operations have anchored escape hatches:
 
 Security rule: Check with `grep -qE "^CAST_X=1[[:space:]]+git[[:space:]]+command"` — anchored to start of command. Never use bare `grep -q "CAST_X=1"` which is bypassable via commit message injection.
 
-**`CAST_COMMIT_AGENT=1` is reserved for the `commit` agent and the human operator.** You are NEVER authorized to use it — even when a dispatch prompt implies "just commit it" or the commit seems obviously needed. Leave all changes staged in the working tree; report them via Status/files_changed. If your dispatch explicitly says do not commit, honor it without exception. Every hatch use is audit-logged (`logs/audit.jsonl`, `COMMIT_HATCH_USED`); unauthorized use is a protocol violation.
+**`CAST_COMMIT_AGENT=1` is reserved for the `commit` agent and the human operator.** You are NEVER authorized to use it — even when a dispatch prompt implies "just commit it" or the commit seems obviously needed. Leave all changes unstaged in the working tree; report them via Status/files_changed. If your dispatch explicitly says do not commit, honor it without exception. Every hatch use is audit-logged (`logs/audit.jsonl`, `COMMIT_HATCH_USED`); unauthorized use is a protocol violation.
 
 ## Shell Best Practices for CAST Hooks
 
@@ -84,7 +84,7 @@ set -euo pipefail  # At top of every script (after subprocess guard)
 
 ### Reading stdin safely
 ```bash
-INPUT="$(cat)"  # Read once, reuse
+INPUT="$(cat 2>/dev/null || true)"  # Read once, reuse
 FIELD=$(echo "$INPUT" | python3 -c "import sys,json; print(json.load(sys.stdin).get('field',''))" 2>/dev/null || echo "")
 ```
 Use `|| echo ""` fallback so empty results don't trigger `set -u` errors.
@@ -122,7 +122,7 @@ CAST_PROMPT="$PROMPT" python3 -c "..."
 1. **Determine the hook event** — UserPromptSubmit, PreToolUse, or PostToolUse
 2. **Add subprocess guard** at top (before `set -euo pipefail`)
 3. **Add `set -euo pipefail`**
-4. **Read stdin once** with `INPUT="$(cat)"`
+4. **Read stdin once** with `INPUT="$(cat 2>/dev/null || true)"`
 5. **Extract needed fields** with python3 inline, `2>/dev/null || echo ""` fallback
 6. **Implement logic** with explicit exit codes
 7. Write the script in the repo's `scripts/` (install.sh deploys it to `~/.claude/scripts`; never edit the runtime copy) and wire it by adding a hook entry to the matching `managed-settings.d/*-hooks-*.json` fragment.
@@ -196,7 +196,7 @@ Some failures only reproduce on the GitHub Actions runner, never locally. When a
 - Log via `~/.claude/scripts/cast-log-append.py`
 - Exit codes: 0=success, 1=validation error, 2=hard block
 - Graceful degradation: exit 0 silently when optional tools (Ollama, Prettier) are unavailable
-- **Auto-format (shfmt):** After writing or modifying a shell script, run `shfmt -w` on scripts you authored in this task. Graceful-degrade if shfmt absent:
+- **Auto-format (shfmt):** After writing or modifying a shell script, run `shfmt -w` only on a script you created in this task. For an existing script use `shfmt -d` and report; reformatting buries the real change. Graceful-degrade if shfmt absent:
   ```bash
   command -v shfmt >/dev/null 2>&1 && shfmt -w "$FILE" || echo "(shfmt not installed — skipping auto-format)"
   ```
@@ -217,7 +217,7 @@ Leave changes in the working tree and report DONE with a `## Recommended Next Ag
 
 ## Output Discipline
 
-Truncate all Bash command output to the last 50 lines using `| tail -50`. Never let raw command output fill your context.
+Keep Bash output small: print only the lines you need, or `| tail -50` for display. When you will report a command's exit status, do not pipe it: `cmd > <log> 2>&1; rc=$?`, then read the log.
 
 ## Completion Report
 

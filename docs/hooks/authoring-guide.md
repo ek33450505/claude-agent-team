@@ -314,8 +314,8 @@ Parallel local agent dispatch via `cast-managed-agent.sh --fork` exports `CLAUDE
 **Rate Limits API (REC-05):**
 `cast-rate-check.py` snapshots `cast.db` `rate_limit_snapshots` table on SessionStart, capturing Anthropic API rate limit headroom. Surfaced in `morning-briefing` output to prevent surprise throttling.
 
-**PreCompact Guard Block (REC-10):**
-`/compact` now blocks when the current git repository has staged or unstaged changes. Gracefully passes through outside git worktrees. Prevents accidental context loss mid-work.
+**PreCompact Guard (REC-10):**
+Record only: it never blocks compaction, because a blocked compaction fails the request at the context limit. It logs each event to `compaction_events`, noting for main-session auto-compaction whether the repository containing `cwd` is dirty or unreadable.
 
 **Agent initialPrompt Frontmatter (REC-08):**
 `morning-briefing` and `standup-writer` agents auto-load context from agent definition `initialPrompt` field on first turn, reducing cold-start latency and improving continuity.

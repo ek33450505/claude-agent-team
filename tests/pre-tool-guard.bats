@@ -408,12 +408,12 @@ assert d.get('override_env') == 'CAST_PUSH_OK', 'override_env mismatch: ' + repr
 # Hatch event session_id resolution (E4 — D5 hardening)
 # ---------------------------------------------------------------------------
 
-@test "hatch event: CLAUDE_SESSION_ID alone populates session_id when CAST_SESSION_ID absent" {
+@test "hatch event: CLAUDE_CODE_SESSION_ID alone populates session_id when CAST_SESSION_ID absent" {
   local test_repo="$HOME/hatch-claude-repo"
   git init "$test_repo" >/dev/null 2>&1
   local payload
   payload="$(make_bash_payload "CAST_COMMIT_AGENT=1 git commit -m 'test'")"
-  run env -u CAST_SESSION_ID CLAUDE_SESSION_ID="claude-only-sess" \
+  run env -u CAST_SESSION_ID CLAUDE_CODE_SESSION_ID="claude-only-sess" \
       bash -c "cd '$test_repo' && bash '$HOOK_SH'" <<< "$payload"
   assert_success
   python3 -c "
@@ -446,7 +446,7 @@ conn.close()
 " "$test_db" "$real_repo"
   local payload
   payload="$(make_bash_payload "CAST_COMMIT_AGENT=1 git commit -m 'test'")"
-  run env -u CAST_SESSION_ID -u CLAUDE_SESSION_ID \
+  run env -u CAST_SESSION_ID -u CLAUDE_CODE_SESSION_ID \
       CAST_DB_PATH="$test_db" \
       bash -c "cd '$test_repo' && bash '$HOOK_SH'" <<< "$payload"
   assert_success

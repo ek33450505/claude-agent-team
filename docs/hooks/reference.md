@@ -53,7 +53,7 @@ One row per hook that ships in `settings.json`. See `authoring-guide.md` for the
 
 | Script | Matcher | What it does |
 |---|---|---|
-| `cast-precompact-guard.sh` | `*` | Blocks auto-compaction if any tracked repo is dirty; manual `/compact` always passes through. |
+| `cast-precompact-guard.sh` | `*` | Records every compaction to `compaction_events` and never blocks. For main-session auto-compaction it notes whether the repo containing `cwd` is dirty (`PreCompact:dirty`) or unreadable (`PreCompact:unknown`) in `compaction_tier`. |
 | `cast-precompact-memory-save.sh` | `*` | Saves a snapshot of the conversation summary before compaction (owner-only permissions). |
 
 ## PostModelSwitch hooks (1)
@@ -66,7 +66,7 @@ One row per hook that ships in `settings.json`. See `authoring-guide.md` for the
 
 | Script | Matcher | What it does |
 |---|---|---|
-| `cast-journal-session-end.sh` | `*` | Prompts for a per-date journal note in the Obsidian vault on session close. |
+| `cast-journal-session-end.sh` | `*` | Prompts for a per-date journal note in the Obsidian vault, once per session (Stop fires every turn), and again after a day if the session is still open; silent when `stop_hook_active` is true. |
 | `cast-session-end.sh` | `*` | Runs all CAST session-end cleanup: hook-health marker, blocked-response escalation, memory auto-init, and project board refresh. |
 
 ## SessionEnd hooks (1)

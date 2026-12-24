@@ -60,7 +60,7 @@ class _IsolatedEnv(unittest.TestCase):
         env = mock.patch.dict(os.environ, {'HOME': self.home})
         env.start()
         self.addCleanup(env.stop)
-        for k in ('CAST_POLICY_OVERRIDE', 'CLAUDE_SESSION_ID', 'CLAUDE_SUBPROCESS', 'CLAUDE_DIR'):
+        for k in ('CAST_POLICY_OVERRIDE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_SUBPROCESS', 'CLAUDE_DIR'):
             os.environ.pop(k, None)
 
 
@@ -99,7 +99,7 @@ class TestEvaluateWriteEditFailsClosed(_IsolatedEnv):
         audit.assert_called_once_with('policy-internal-error', WRITE_PATH, SESS)
 
     def test_override_audit_session_falls_back_to_env(self):
-        with mock.patch.dict(os.environ, {'CAST_POLICY_OVERRIDE': '1', 'CLAUDE_SESSION_ID': 'env-sess'}), \
+        with mock.patch.dict(os.environ, {'CAST_POLICY_OVERRIDE': '1', 'CLAUDE_CODE_SESSION_ID': 'env-sess'}), \
                 mock.patch.object(gg, '_policy_evaluate', side_effect=RuntimeError(SENTINEL)), \
                 mock.patch.object(gg, '_audit_policy_override') as audit:
             code, _ = gg.evaluate('Write', {'file_path': WRITE_PATH}, '')

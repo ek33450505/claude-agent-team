@@ -14,7 +14,7 @@
 # Each JSONL line records:
 #   timestamp        ISO8601 UTC
 #   session_id       from the hook payload's session_id key, falling back to
-#                    $CLAUDE_SESSION_ID, then "unknown"
+#                    $CLAUDE_CODE_SESSION_ID, then "unknown"
 #   project          CLAUDE_PROJECT_DIR basename or git toplevel
 #   tool_name        the Claude Code tool being called
 #   file_path        for Write/Edit/Read/Glob tool calls

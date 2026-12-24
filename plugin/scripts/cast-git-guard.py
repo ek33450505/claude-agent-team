@@ -3081,7 +3081,7 @@ def _policy_evaluate(file_path: str, session_id: str = ''):
     """
     override = os.environ.get('CAST_POLICY_OVERRIDE', '0') == '1'
     gate_session = session_id if isinstance(session_id, str) else ''
-    session_id = gate_session or os.environ.get('CLAUDE_SESSION_ID', 'default')  # audit label only
+    session_id = gate_session or os.environ.get('CLAUDE_CODE_SESSION_ID', 'default')  # audit label only
 
     # Installed copy only: cwd is the project dir, which an agent can write, so a
     # cwd-relative config/policies.json would let it disable every block policy.
@@ -3330,12 +3330,12 @@ def _hatch_session_id(repo: str) -> str:
 def _hatch_session_id_uncached(repo: str) -> str:
     """Resolve the session id for a hatch event, mirroring cast-commit-provenance.
 
-    Order: CAST_SESSION_ID → CLAUDE_SESSION_ID → DB unique-active-or-refuse
+    Order: CAST_SESSION_ID → CLAUDE_CODE_SESSION_ID → DB unique-active-or-refuse
     fallback (exactly one active session for this repo → use it, else honest '').
-    The DB tier is required for parity: neither env var reliably reaches the
-    commit-agent Bash subprocess. Ambiguity yields '' rather than a confabulated
+    The DB tier covers callers outside Claude Code, where neither env var is
+    set. Ambiguity yields '' rather than a confabulated
     attribution (wave-1 dead-teammate incident)."""
-    sid = os.environ.get('CAST_SESSION_ID') or os.environ.get('CLAUDE_SESSION_ID', '')
+    sid = os.environ.get('CAST_SESSION_ID') or os.environ.get('CLAUDE_CODE_SESSION_ID', '')
     if sid:
         return sid
     try:
@@ -6420,7 +6420,7 @@ def _git_evaluate_impl(command: str, suppressed_counter):
 def _override_session_id(session_id) -> str:
     """Session id recorded on a CAST_POLICY_OVERRIDE audit event."""
     return (session_id if isinstance(session_id, str) and session_id
-            else os.environ.get('CLAUDE_SESSION_ID', 'default'))
+            else os.environ.get('CLAUDE_CODE_SESSION_ID', 'default'))
 
 
 def _write_edit_internal_error(tool_name: str, file_path, session_id, exc: Exception):

@@ -319,8 +319,8 @@ def part3_agent_logging(data: dict) -> None:
     subagent_type = _safe_agent_name(ti.get("subagent_type", ti.get("agent_type", "unknown")))
     prompt = ti.get("prompt", ti.get("task", ""))
     prompt_preview = _redacted_preview(prompt)
-
-    session_id = os.environ.get("CLAUDE_SESSION_ID", "unknown")
+    sid = data.get("session_id")  # payload first; non-str/empty is missing
+    session_id = (sid if isinstance(sid, str) else "") or os.environ.get("CLAUDE_CODE_SESSION_ID") or "unknown"
     timestamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     # Append to routing-log.jsonl (inline — replaces cast-log-append.py subprocess)
@@ -733,7 +733,7 @@ def part6_file_writes(data: dict, tool_name: str, file_path: str) -> None:
         except Exception:
             real = file_path
 
-        sid = data.get("session_id") or os.environ.get("CLAUDE_SESSION_ID")
+        sid = data.get("session_id") or os.environ.get("CLAUDE_CODE_SESSION_ID")
         run_id = os.environ.get("CAST_AGENT_RUN_ID")
         agent = os.environ.get("CAST_AGENT_NAME")
 

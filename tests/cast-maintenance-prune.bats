@@ -309,3 +309,50 @@ PY
   run grep -c "Ran memory file re-verification" "$HOME/.claude/logs/maintenance.log"
   assert_output "1"
 }
+
+# ---------------------------------------------------------------------------
+# cast-state/ per-session files of sessions that never fired SessionEnd
+# ---------------------------------------------------------------------------
+
+_8_days=$((8 * 86400))
+
+@test "cast-state: prunes per-session files older than 7 days, keeps fresh and unrelated ones" {
+  local sd="$HOME/.claude/cast-state"
+  mkdir -p "$sd"
+  local f
+  for f in cast-blocked-old-agent.count cast-session-start-old.epoch \
+           cast-blocked-new-agent.count cast-session-start-new.epoch pyc-verified.json; do
+    : > "$sd/$f"
+  done
+  for f in cast-blocked-old-agent.count cast-session-start-old.epoch pyc-verified.json; do
+    _backdate "$sd/$f" "$_8_days"
+  done
+
+  CAST_SCRIPTS_DIR="$REPO_DIR/scripts" run bash "$SCRIPT"
+  assert_success
+
+  [ ! -e "$sd/cast-blocked-old-agent.count" ]
+  [ ! -e "$sd/cast-session-start-old.epoch" ]
+  [ -e "$sd/cast-blocked-new-agent.count" ]
+  [ -e "$sd/cast-session-start-new.epoch" ]
+  [ -e "$sd/pyc-verified.json" ]
+}
+
+@test "cast-state: a symlinked state dir or entry is never followed" {
+  local real="$BATS_TEST_TMPDIR/elsewhere" sd="$HOME/.claude/cast-state"
+  mkdir -p "$real"
+  : > "$real/cast-session-start-victim.epoch"
+  _backdate "$real/cast-session-start-victim.epoch" "$_8_days"
+  ln -s "$real" "$sd"
+
+  CAST_SCRIPTS_DIR="$REPO_DIR/scripts" run bash "$SCRIPT"
+  assert_success
+  [ -e "$real/cast-session-start-victim.epoch" ]
+
+  rm "$sd"
+  mkdir -p "$sd"
+  ln -s "$real/cast-session-start-victim.epoch" "$sd/cast-session-start-link.epoch"
+  CAST_SCRIPTS_DIR="$REPO_DIR/scripts" run bash "$SCRIPT"
+  assert_success
+  [ -e "$real/cast-session-start-victim.epoch" ]
+}

@@ -88,7 +88,7 @@ Scan for:
 - Orphan skills (in `~/.claude/skills/` but not wired)
 - Unreachable code paths (dead conditionals, TODO/FIXME comments with no issue tracker)
 - Cold imports (unused imports in Python scripts)
-- Pattern regressions (new instances of 13-python-cold-start, etc.)
+- Cold-start regressions (a script with more than two inline `python3 -c` calls)
 
 ### 2. Security
 

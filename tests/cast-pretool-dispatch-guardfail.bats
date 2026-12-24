@@ -111,7 +111,7 @@ teardown() {
 @test "broken guard module → hook_failures row written to cast.db" {
     printf 'raise ImportError("intentional test failure")\n' > "$TMPSCRIPTS/cast-git-guard.py"
 
-    export CLAUDE_SESSION_ID="gf-session-db-1"
+    export CLAUDE_CODE_SESSION_ID="gf-session-db-1"
     local payload
     payload="$(safe_bash_payload "gf-session-db-1")"
 
@@ -128,7 +128,7 @@ teardown() {
 @test "broken guard module → hook_name contains module name" {
     printf 'raise ImportError("intentional test failure")\n' > "$TMPSCRIPTS/cast-git-guard.py"
 
-    export CLAUDE_SESSION_ID="gf-session-db-name"
+    export CLAUDE_CODE_SESSION_ID="gf-session-db-name"
     local payload
     payload="$(safe_bash_payload "gf-session-db-name")"
 
@@ -147,7 +147,7 @@ teardown() {
 @test "broken guard module → two invocations → exactly one hook_failures row (dedup)" {
     printf 'raise ImportError("intentional test failure")\n' > "$TMPSCRIPTS/cast-git-guard.py"
 
-    export CLAUDE_SESSION_ID="gf-session-dedup"
+    export CLAUDE_CODE_SESSION_ID="gf-session-dedup"
     local payload
     payload="$(safe_bash_payload "gf-session-dedup")"
 
@@ -177,13 +177,13 @@ teardown() {
 @test "different session IDs → separate hook_failures rows (no cross-session dedup)" {
     printf 'raise ImportError("intentional test failure")\n' > "$TMPSCRIPTS/cast-git-guard.py"
 
-    export CLAUDE_SESSION_ID="gf-session-A"
+    export CLAUDE_CODE_SESSION_ID="gf-session-A"
     local payload_a
     payload_a="$(safe_bash_payload "gf-session-A")"
     run python3 "$TMPSCRIPTS/cast-pretool-dispatch.py" <<< "$payload_a"
     assert_success
 
-    export CLAUDE_SESSION_ID="gf-session-B"
+    export CLAUDE_CODE_SESSION_ID="gf-session-B"
     local payload_b
     payload_b="$(safe_bash_payload "gf-session-B")"
     run python3 "$TMPSCRIPTS/cast-pretool-dispatch.py" <<< "$payload_b"
@@ -200,7 +200,7 @@ teardown() {
 
 @test "no broken guard → zero hook_failures rows for this session" {
     # All modules are the real copies — no planted failures.
-    export CLAUDE_SESSION_ID="gf-session-clean"
+    export CLAUDE_CODE_SESSION_ID="gf-session-clean"
     local payload
     payload="$(safe_bash_payload "gf-session-clean")"
 

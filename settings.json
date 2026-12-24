@@ -2,7 +2,6 @@
   "env": {
     "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1",
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
-    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "80",
     "MCP_CONNECTION_NONBLOCKING": "true",
     "CLAUDE_CODE_SCRIPT_CAPS": "100",
     "ATTEST_ENFORCE_AGENTS": "backend-writer,frontend-writer,bash-specialist",

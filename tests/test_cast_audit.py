@@ -915,14 +915,14 @@ class TestSessionIdPrecedence(unittest.TestCase):
         self._orig_audit_log = cast_audit.AUDIT_LOG
         self._tmpdir = tempfile.mkdtemp(prefix='cast-audit-sid-test-')
         cast_audit.AUDIT_LOG = os.path.join(self._tmpdir, 'audit.jsonl')
-        self._orig_env_sid = os.environ.get('CLAUDE_SESSION_ID')
+        self._orig_env_sid = os.environ.get('CLAUDE_CODE_SESSION_ID')
 
     def tearDown(self):
         cast_audit.AUDIT_LOG = self._orig_audit_log
         if self._orig_env_sid is not None:
-            os.environ['CLAUDE_SESSION_ID'] = self._orig_env_sid
+            os.environ['CLAUDE_CODE_SESSION_ID'] = self._orig_env_sid
         else:
-            os.environ.pop('CLAUDE_SESSION_ID', None)
+            os.environ.pop('CLAUDE_CODE_SESSION_ID', None)
 
     def _run_main_with_stdin(self, payload: dict) -> dict:
         stdin_data = json.dumps(payload)
@@ -934,7 +934,7 @@ class TestSessionIdPrecedence(unittest.TestCase):
         return json.loads(lines[-1])
 
     def test_payload_session_id_takes_precedence_over_env(self):
-        os.environ['CLAUDE_SESSION_ID'] = 'env-session'
+        os.environ['CLAUDE_CODE_SESSION_ID'] = 'env-session'
         record = self._run_main_with_stdin({
             "tool_name": "Bash",
             "tool_input": {"command": "ls"},
@@ -943,7 +943,7 @@ class TestSessionIdPrecedence(unittest.TestCase):
         self.assertEqual(record["session_id"], "payload-session")
 
     def test_env_session_id_used_when_payload_missing(self):
-        os.environ['CLAUDE_SESSION_ID'] = 'env-session'
+        os.environ['CLAUDE_CODE_SESSION_ID'] = 'env-session'
         record = self._run_main_with_stdin({
             "tool_name": "Bash",
             "tool_input": {"command": "ls"},
@@ -951,7 +951,7 @@ class TestSessionIdPrecedence(unittest.TestCase):
         self.assertEqual(record["session_id"], "env-session")
 
     def test_unknown_when_neither_present(self):
-        os.environ.pop('CLAUDE_SESSION_ID', None)
+        os.environ.pop('CLAUDE_CODE_SESSION_ID', None)
         record = self._run_main_with_stdin({
             "tool_name": "Bash",
             "tool_input": {"command": "ls"},

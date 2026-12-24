@@ -38,7 +38,7 @@ PYEOF
 run_hook() {
   # Feed empty JSON (the hook reads stdin but only uses CAST_STATUS_DIR env var logic)
   run env CLAUDE_SUBPROCESS=1 CAST_STATUS_DIR="$CAST_STATUS_DIR" \
-      CLAUDE_SESSION_ID="$CLAUDE_SESSION_ID" bash "$HOOK" <<< "{}"
+      CLAUDE_CODE_SESSION_ID="$CLAUDE_CODE_SESSION_ID" bash "$HOOK" <<< "{}"
 }
 
 # ---------------------------------------------------------------------------
@@ -51,12 +51,12 @@ setup() {
   export CAST_STATUS_DIR="$HOME/.claude/agent-status"
   # Use a unique session ID per test run to isolate cast-blocked-* and
   # cast-session-start-*.epoch files, preventing state leakage from real sessions.
-  export CLAUDE_SESSION_ID="test-asr-$$-${BATS_TEST_NUMBER:-0}"
+  export CLAUDE_CODE_SESSION_ID="test-asr-$$-${BATS_TEST_NUMBER:-0}"
   # Use HOME as temp dir so writes don't hit sandbox-restricted /tmp
   export TMPDIR="$HOME"
   # Write a fresh epoch file so CAST-TIMEOUT logic does not fire in tests.
   mkdir -m 700 -p "$HOME/.claude/cast-state"
-  printf '%s' "$(date +%s)" > "$HOME/.claude/cast-state/cast-session-start-${CLAUDE_SESSION_ID}.epoch"
+  printf '%s' "$(date +%s)" > "$HOME/.claude/cast-state/cast-session-start-${CLAUDE_CODE_SESSION_ID}.epoch"
 }
 
 teardown() {
@@ -277,7 +277,7 @@ PYEOF
   setup_log_script
   write_status_file "BLOCKED" "debugger" "Cannot proceed" ""
   run env CLAUDE_SUBPROCESS=1 CAST_STATUS_DIR="$CAST_STATUS_DIR" \
-      CLAUDE_SESSION_ID="$CLAUDE_SESSION_ID" bash "$HOOK" <<< "{}"
+      CLAUDE_CODE_SESSION_ID="$CLAUDE_CODE_SESSION_ID" bash "$HOOK" <<< "{}"
   # exit code 2 expected for BLOCKED — don't assert_success
   local log_file="$HOME/.claude/routing-log.jsonl"
   [[ -f "$log_file" ]] || fail "routing-log.jsonl was not created"
@@ -393,18 +393,18 @@ _s3b_assert_clean() {
 @test "S3b-M4: a symlink planted in TMPDIR at the old counter path is never written through" {
   local victim="$BATS_TEST_TMPDIR/victim-count"
   echo SAFE > "$victim"
-  ln -s "$victim" "$TMPDIR/cast-blocked-${CLAUDE_SESSION_ID}-test-agent.count"
+  ln -s "$victim" "$TMPDIR/cast-blocked-${CLAUDE_CODE_SESSION_ID}-test-agent.count"
   write_status_file "BLOCKED" "test-agent" "stuck" ""
   run_hook
   assert_failure 2
   assert_equal "$(cat "$victim")" "SAFE"
   # the counter is kept (0600) in the state dir instead
-  [ "$(cat "$HOME/.claude/cast-state/cast-blocked-${CLAUDE_SESSION_ID}-test-agent.count")" = "1" ]
+  [ "$(cat "$HOME/.claude/cast-state/cast-blocked-${CLAUDE_CODE_SESSION_ID}-test-agent.count")" = "1" ]
 }
 
 @test "S3b-M4: a dangling symlink at the old epoch path is not followed; no file appears at its target" {
-  rm -f "$HOME/.claude/cast-state/cast-session-start-${CLAUDE_SESSION_ID}.epoch"
-  ln -s "$BATS_TEST_TMPDIR/never-created" "$TMPDIR/cast-session-start-${CLAUDE_SESSION_ID}.epoch"
+  rm -f "$HOME/.claude/cast-state/cast-session-start-${CLAUDE_CODE_SESSION_ID}.epoch"
+  ln -s "$BATS_TEST_TMPDIR/never-created" "$TMPDIR/cast-session-start-${CLAUDE_CODE_SESSION_ID}.epoch"
   write_status_file "DONE" "test-agent" "ok" ""
   run_hook
   assert_success
@@ -428,7 +428,7 @@ _s3b_assert_clean() {
 }
 
 @test "S3b-M4: a path-bearing agent name and session id never reach a path (nothing escapes the state dir)" {
-  export CLAUDE_SESSION_ID="../../escape"
+  export CLAUDE_CODE_SESSION_ID="../../escape"
   mkdir -p "$CAST_STATUS_DIR"
   python3 - "$CAST_STATUS_DIR/$(date -u +%Y%m%dT%H%M%SZ)-p.json" <<'PYEOF'
 import json, sys

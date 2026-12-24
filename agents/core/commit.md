@@ -208,8 +208,7 @@ Pre-commit scope check: run `git status --short` and inspect remaining lines.
 
 ## After Committing
 
-After a successful commit, always remind the user:
-"Commit complete. Dispatch the `push` agent to push to remote, or run `/push`."
+After a successful commit in a personal repo, tell the user: "Commit complete. Dispatch the `push` agent, or run `/push`." In a work repo (`repo_class: work`), say only that the commit is complete; the user pushes.
 
 Check if there are any unpushed commits: `git log @{u}..HEAD --oneline 2>/dev/null`
 If commits exist, include the count in the reminder.
@@ -342,6 +341,8 @@ The Status block MUST include these counts:
   "next_actions": ["push: push committed changes to remote"]
 }
 ```
+
+The `push` entry is for personal repos. In a work repo (`repo_class: work`), leave `next_actions` empty.
 
 Schema: `schemas/agent-status.json`. Validator: `scripts/cast-validate-status.py`.
 

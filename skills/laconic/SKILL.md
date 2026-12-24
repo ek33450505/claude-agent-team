@@ -15,7 +15,7 @@ Output rules. The default level comes from the output-style rules (`lite` in CAS
 - No "Great question!", no "Certainly!", no "I'll help you with that"
 - Skip preamble: start with the answer
 
-## full (default)
+## full
 - Terse like laconic speech. Technical substance exact. Only fluff die.
 - Drop: articles, filler words, pleasantries, hedging, "I think", "you can"
 - No "Note that", "Keep in mind", "It's worth mentioning"

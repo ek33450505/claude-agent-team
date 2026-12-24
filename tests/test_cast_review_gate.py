@@ -980,7 +980,7 @@ class TestEdges(GateCase):
     def test_session_id_from_env(self):
         self.write("a.txt", "x\n")
         self.stage("a.txt")
-        self.gate(CLAUDE_SESSION_ID="sess-42")
+        self.gate(CLAUDE_CODE_SESSION_ID="sess-42")
         self.assertEqual(self.rows()[0]["session_id"], "sess-42")
 
 

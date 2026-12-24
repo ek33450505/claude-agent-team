@@ -20,7 +20,7 @@ The main session MAY apply a change **inline** — no specialist dispatch, no `c
 3. **No behavior change:** mechanical only — no logic or control-flow change.
 4. **Small & self-evident:** ≤ ~10 lines as a rule of thumb — but **blast radius is the real gate**: a one-line edit to a guard, hook, or enforcement file is NOT inline-eligible.
 
-Fail ANY condition → the standard ceremony applies (dispatch the specialist + mandatory `code-reviewer`). Applying trivial work inline also avoids the dispatch-spawned failure modes (maxTurns silent-truncation; the nested-agent review hop) for that work.
+Fail ANY condition → the standard ceremony applies (dispatch the specialist + mandatory `code-reviewer`). Applying trivial work inline also avoids the dispatch-spawned failure modes (turn-cap truncation; the nested-agent review hop) for that work.
 
 **Never relaxed, regardless of size** (the §1 hard-won core + the record): executable-code changes → specialist + `code-reviewer`; enforcement / security / destructive config → also `security`; the `commit` agent (record-feeding + irreversibility); the irreversibility interrupts; record-feeding cast.db hooks; destructive-test containment HARD RULES; the Status / Handoff / Facts protocol; `test-runner` isolation.
 
@@ -38,7 +38,7 @@ Fail ANY condition → the standard ceremony applies (dispatch the specialist + 
 
 ## Review Gate (who runs it, and what a verdict is worth)
 
-- **The dispatching session runs it — a teammate structurally cannot.** `code-reviewer`, `merge` and `push` are declared `background: true` (`grep -l 'background: true' agents/core/*.md`), and an in-process teammate that tries gets *"In-process teammates cannot spawn background agents."* This is not depth-dependent and no retry helps; confirmed 4/4 on 2026-08-15. Code-modifying agents finish the unit, report `DONE` / `DONE_WITH_CONCERNS`, and stop. Never instruct an agent to attempt this.
+- **The dispatching session runs it — a teammate structurally cannot.** `code-reviewer` is declared `background: true` (`grep -l '^background: true' agents/core/*.md`), and an in-process teammate that tries gets *"In-process teammates cannot spawn background agents."* This is not depth-dependent and no retry helps; confirmed 4/4 on 2026-08-15. Code-modifying agents finish the unit, report `DONE` / `DONE_WITH_CONCERNS`, and stop. Never instruct an agent to attempt this.
 - **A verdict is evidence about *quality*, never about *existence*.** Confirm the diff is on disk (`git diff --stat`, `grep` the new string) BEFORE reading any verdict. A reviewer once returned *"APPROVED AS-IS, 15/15 passing"* for a change `grep` proved was never written.
 - **`code-reviewer` is nominally read-only but holds `Bash` — one silently reverted the file it reviewed** (clean `DONE`; `completions/cast.bash` back at `HEAD`; caught only by `git status` before commit, 2026-08-15). Two mitigations, both held on re-test: (1) every reviewer dispatch says *"You are READ-ONLY; do not run `git checkout`/`restore`/`stash`; use `git show HEAD:<path>` to see prior state"*; (2) `shasum -a 256` the unit's files before the gate and re-compare after. **Verify content after the gate, not only before.**
 - **Read `DONE_WITH_CONCERNS` notes in full — they can outrank a clean verdict.** On 2026-08-15 three real defects surfaced only from implementers' concerns notes, while four `code-reviewer` passes over the same code found none. The reviewer reasons about the code; the implementer has just touched the data. Never skim to the Status line.
@@ -53,18 +53,17 @@ Fail ANY condition → the standard ceremony applies (dispatch the specialist + 
 - `Explore` subagent: fast codebase navigation, file/grep searches
 
 ## Agent Turn Limits (maxTurns)
-- Every CAST agent has a `maxTurns` frontmatter cap (natively enforced by Claude Code). Hitting it stops the agent SILENTLY mid-task: no Status/Handoff block, no SubagentStop hook fire, and the `agent_runs` row stays stuck in `running` (discovered 2026-06-10, crosscheck_2.0 help-docs migration).
-- A SendMessage resume grants a fresh turn budget — but scope dispatch prompts to fit the cap instead of relying on resumes. Caps are data-fit to each agent's truncation rate: reviewers/researchers that truncate mid-output run higher (code-reviewer 50, researcher 45, docs 30); implementers stay scoped (frontend-writer/backend-writer 80, test-writer 50, debugger 50); most others 15–25.
-- Symptom of a hit cap: agent's final message ends mid-sentence (e.g. "Now let me run the tests:") with no Status line. Treat as truncation, not completion — never relay it as done.
+- Every CAST agent has a `maxTurns` frontmatter cap, enforced by Claude Code. An agent that hits it returns the output it has, marked partial, with a hint to continue it via SendMessage. Its notification says "stopped at its N-turn limit". There is no Status/Handoff block, and its `agent_runs` row stays `running` with no response (probed 2026-12-23, Claude Code 2.1.356).
+- Scope dispatch prompts to fit the cap; a SendMessage resume grants a fresh turn budget when little work is left. The caps are in each agent's frontmatter (`grep '^maxTurns' agents/core/*.md`).
+- A result marked partial, or a final message that ends mid-sentence with no Status line, is a truncation. Never relay it as done: resume it and state exactly what remains, or re-dispatch with a smaller scope.
 - For tasks that legitimately need more turns (large migrations, multi-file sweeps), split into smaller dispatches rather than raising caps further — the cap is a runaway-loop guard.
 
 ## When an Agent Goes Quiet (two causes, opposite remedies)
-An agent that delivers nothing has TWO possible causes, and guessing wrong is expensive in both directions. **Before re-dispatching or redoing the work, read the record:** `bash bin/cast review <agent-name-or-prefix> [--last N]` prints `agent_runs.status` and `response` together — that pair is the discriminator.
+An agent that delivers nothing has TWO possible causes, and guessing wrong is expensive in both directions. **Before re-dispatching or redoing the work, read the record:** `cast review <agent-name-or-prefix> [--last N]` prints `agent_runs.status` and `response` together — that pair is the discriminator.
 - **`status='DONE'` with a populated `response` → transport loss.** The work is finished; only delivery dropped it. Read it, do NOT re-run. Observed 3× in one session (2026-08-15): 2938, 3135 and 4151 chars of complete work the orchestrator never saw.
-- **`status='running'` with an empty `response` → real maxTurns truncation** (the mode described above). Re-dispatch with smaller scope.
-- ⚠️ Invoke it as `bash bin/cast review`, never bare `cast review` — the tap binary is dormant and rejects it with `Unknown subcommand` (verified 2026-08-15).
+- **A result marked partial, or `running` with an empty `response` long after the agent's usual run time → likely a turn-cap hit.** Resume it, or re-dispatch with a smaller scope.
 - Honest limit: only ~79% of `DONE` runs carry a response, and **no** non-DONE run carries one at all (measured 2026-08-15 over the rolling 30d window — re-measure, don't cite this literal). `(no response recorded)` is the correct output for the rest — it is NOT evidence the agent failed.
-- Still `running`? Check `bash bin/cast agents --live` before concluding anything — it lists in-flight runs with elapsed time. **Do NOT re-dispatch on `running` alone:** only ~1.5% of runs never end and `code-reviewer` averages 1.6 min, so `running` usually means slow, not dead. Misreading it as stalled once caused two agents to edit the same file. Note elapsed is the ONLY live signal — `tool_uses`, `branch` and `model` are written at completion, so they are empty mid-run by design, not a fault.
+- Still `running`? Check `cast agents --live` before concluding anything — it lists in-flight runs with elapsed time. **Do NOT re-dispatch on `running` alone:** only ~1.5% of runs never end and `code-reviewer` averages 1.6 min, so `running` usually means slow, not dead. Misreading it as stalled once caused two agents to edit the same file. Note elapsed is the ONLY live signal — `tool_uses`, `branch` and `model` are written at completion, so they are empty mid-run by design, not a fault.
 
 ## Dispatch-Prompt Contract (context-at-dispatch)
 The 95K-token zero-yield burn (a bash-specialist read 8 files, wrote nothing, hit maxTurns) was an *authoring* failure, not a cap failure. Every dispatch MUST give the agent enough inlined context to start producing output immediately:
@@ -75,7 +74,7 @@ Agents enforce the reciprocal half (`cast-conventions` → Truncation Prevention
 - **Scope the commit agent explicitly.** The dispatching session pre-stages the unit's files and pins `git diff --cached | shasum -a 256`; every `commit` dispatch lists those exact files, states "exclude everything else", and gives the pin. The agent stages nothing itself and stops `BLOCKED` on a mismatch. An unscoped dispatch swept `docs/decision-log.md` into an unrelated commit (LF-5, 2026-07-01).
 - **Per-unit review gates need per-unit diffs.** When multiple units' uncommitted work coexists, scope each `code-reviewer` dispatch to the unit's files (or commit prior units first) — a reviewer shown the whole tree false-BLOCKs on other units' legitimate work (LF-9, 2026-07-01).
 - **Commit dispatches without a `task_id` log an expected "no approval record" WARN.** When dispatching `commit` outside an orchestrated task, state the review provenance in the prompt (which reviewers passed); the WARN is informational, not a failure. Keep it out of the commit body.
-- **Name roster dispatches `<agent-type>__<label>`, or don't name them at all.** A custom `name` **overwrites the registered type in the hook payload** (CC docs: `name` is *"the value hooks receive as `agent_type`"*; no key carries `subagent_type`), so `name: "fix-advisory"` lands in `agent_runs` / `agent_protocol_violations` unattributable (2026-08-14: 59 such violations in 7d buried the ~10 real ones). Use a **double underscore** — `backend-writer__fix-advisory` (roster names use single hyphens; colons are invalid in `name`). `commit`: unnamed or `commit__<label>` — exactly `commit` blocks the D5 pre-push identity gate.
+- **Leave roster dispatches unnamed.** A custom `name` **overwrites the registered type in the hook payload** (CC docs: `name` is *"the value hooks receive as `agent_type`"*; no key carries `subagent_type`), so `name: "fix-advisory"` lands in `agent_runs` / `agent_protocol_violations` unattributable (2026-08-14: 59 such violations in 7d buried the ~10 real ones). If a name is unavoidable, use `<agent-type>__<label>`; never exactly `commit`, which blocks the D5 pre-push identity gate.
 - **Small-mechanical tier: forbid subagents explicitly.** For a dispatch of ≤ ~3 edits with verbatim old→new supplied, include the clause *"do NOT spawn subagents; the dispatching session runs the review gate."* Without it, an agent burned its entire turn budget spawning a reviewer to approve a step it had never written to disk; adding the clause fixed it immediately.
 
 ## Parallel Dispatch
@@ -127,12 +126,12 @@ Full checklist moved to the **`typescript-conventions`** skill (loaded on demand
 - Imperative mood, concise (`Add feature X`, `Fix bug in Y`)
 
 ## Context Management
-- Compact at ~60% context (before "dumb zone" at ~70%)
+- Auto-compact handles the window (about 400K by default on 1M models; `/autocompact` changes it). Compact by hand at a natural break: after a commit, or before switching to an unrelated task.
 - `/compact` to summarize; `/clear` + `/resume` for fresh start
 - Commit before compacting — compact discards tool output history
 - Commit at least hourly during implementation sessions
 - Run `/usage` periodically to monitor token spend; run `/cost` after long sessions for per-model + cache-hit breakdown — both feed the monthly cost re-evaluation cadence.
-- `CLAUDE_CODE_SCRIPT_CAPS=100` is set in settings.json — caps per-session script invocations to prevent runaway agent loops.
+- `CLAUDE_CODE_SCRIPT_CAPS=100` (`managed-settings.d/00-env.json`) does not stop runaway agent loops: the variable takes a JSON object of per-script call limits and applies only with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` set. Rely on `maxTurns`.
 
 ## Branch Naming
 - Before starting any phase/feature work, verify the current branch matches the phase name (e.g., Phase C3 work must land on feature/c3-*, not feature/c2-*).

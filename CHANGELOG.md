@@ -4,6 +4,39 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+## [10.11.0] — 2026-12-23
+
+### Changed
+- **Sessions on 1M-context models now auto-compact near 400K tokens instead of 800K.** The shipped
+  `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=80` is gone: on those models it replaced Claude Code's own window with 1M. The status
+  line percentage counts against the new window. To compact later, start with `claude --autocompact 800k`, or save a window
+  per model with `/autocompact`.
+- **The compaction guard records instead of blocking.** Any dirty repo with a session in the last 24 hours, even an unrelated
+  one, used to stop automatic compaction: the session then ran on uncompacted, and at the context limit the request
+  failed. The hook now notes whether the current repo was dirty in `compaction_events.compaction_tier` (`PreCompact`,
+  `PreCompact:dirty` or `PreCompact:unknown`). `CAST_EXTRA_PROJECT` and `CAST_PRECOMPACT_DB_TIMEOUT_MS` are gone.
+- **`/orchestrate` asks before it runs a plan** the user has not already approved in the session.
+- Rules: an agent that reaches its turn limit returns a partial result and can be resumed; Managed Agents are opt-in; the
+  journal gets an entry every session; roster dispatches stay unnamed; compaction advice matches the 400K window.
+- `email-drafter` returns its draft as text. It never had the Gmail tools its prompt named.
+
+### Fixed
+- **A folder name could run as a command.** The SessionStart hook wrote the working directory unquoted into the file that
+  the shell loads before each command. Values are now always quoted.
+- **CAST read a session id variable that Claude Code never sets.** `CLAUDE_SESSION_ID` is now `CLAUDE_CODE_SESSION_ID`
+  throughout, so audit, provenance, acknowledgement and dispatch records written outside a hook payload carry the real
+  session.
+- **The journal reminder could block repeatedly after 18:00.** It now asks once per session, and again after a day if the
+  session is still open.
+- `test-runner` reported `BLOCKED` on an all-green BATS run, because its failure count came out as two lines. A run in
+  which every test was skipped no longer counts as passed.
+- `researcher` was told both to use and not to use web search; the writer agents' report template claimed a code review they
+  cannot run; `/plan` left out the `target_branch` field that `/orchestrate` requires.
+
+### Removed
+- The `safety` section of `cast-otel-report.py`. Claude Code stopped sending `claude_code.safety_event` in 2.1.312;
+  rejected tool calls are the `decision=reject` rows of the `tool_decision` section.
+
 ## [10.10.0] — 2026-12-23
 
 ### Changed

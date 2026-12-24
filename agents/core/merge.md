@@ -50,7 +50,7 @@ If no PR is found for the current branch, emit `Status: BLOCKED` with "No open P
 gh pr checks <number> --watch
 ```
 
-This command blocks until all checks complete. Run it synchronously — do NOT use `run_in_background: true`. This may take several minutes; that is expected.
+Do not start it with `run_in_background`. Claude Code itself moves a subagent's command to the background after 3 minutes, and some CI lanes take over an hour. If that happens, wait for the completion notice, run `gh pr checks <number>` again, and decide from that output, not from the notice's exit code. If checks are still pending when you run low on turns, return `Status: NEEDS_CONTEXT` with "CI still running" and the PR number.
 
 **Step 3a — CI green: stop for confirmation**
 

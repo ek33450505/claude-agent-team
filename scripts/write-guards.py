@@ -283,7 +283,9 @@ def main():
     if tool not in ('Write', 'Edit'):
         return 0
     home = os.path.expanduser('~')
-    session_id = os.environ.get('CAST_SESSION_ID', 'unknown')
+    sid = data.get('session_id')  # payload, then a CAST wrapper's id, then Claude Code's
+    session_id = ((sid if isinstance(sid, str) else '') or os.environ.get('CAST_SESSION_ID')
+                  or os.environ.get('CLAUDE_CODE_SESSION_ID') or 'unknown')
 
     # BLOCK 1 — tilde-write (blocking)
     block1, msg1 = check_tilde_write(file_path, home)

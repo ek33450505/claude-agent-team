@@ -6,9 +6,8 @@ Show CAST's open work from `plans/next-session.md` (maintenance mode — the bac
 
 ## Usage
 
-- `/roadmap` — Summarize open work: next action, Session Ledger, open items, and Backlog
+- `/roadmap` — Summarize open work
 - `/roadmap next` — Show the NEXT ACTION and the protocol for running it
-- `/roadmap <S#>` — Show one Session Ledger row and its open-work items
 
 ## Arguments
 
@@ -20,24 +19,14 @@ Read `~/Projects/personal/claude-agent-team/plans/next-session.md`. It is the on
 
 ### No arguments — show the plan
 
-Display concisely:
-1. The `▶ NEXT ACTION` line.
-2. The **Session Ledger** table (S#, Goal, Units, Status).
-3. One line per item under **Open work — in order** (heading + item name only).
-4. The item names under **Backlog — needs Ed's case**, labelled as needing Ed's case before any work starts.
-
-End with: "Run `/roadmap next` for the next action, or `/roadmap <S#>` for one session's detail."
+Display concisely: the NEXT ACTION line, then one line per item under "Optional candidates", "Scheduled", "Ecosystem pass" and "Needs a decision from Ed". Label the last group as needing Ed's decision. End with: "Run /roadmap next for the next action."
 
 ### `/roadmap next`
 
-Print the `▶ NEXT ACTION` line verbatim, then the **Autonomous-run protocol** section. Do not start work, invoke `/plan`, or dispatch agents. The user decides when to start.
-
-### `/roadmap <S#>`
-
-Find row S# in the Session Ledger. Print that row, then every **Open work** item that belongs to the row's units. If there is no such row, list the valid S# values.
+Print the `▶ NEXT ACTION` line verbatim, then the **Per-unit protocol** section. Do not start work, invoke `/plan`, or dispatch agents. The user decides when to start.
 
 ## Rules
 
 - Read-only: never edit `plans/next-session.md` from this command. Its structure feeds `scripts/cast-resume-scaffold.py` (see the file's Resume-tooling contract).
-- Never present a **Backlog — needs Ed's case** item as ready to build.
+- Never present an item under "Needs a decision from Ed" or "Optional candidates" as ready to build.
 - If the file does not exist, output "No plan at plans/next-session.md." and stop.

@@ -9,6 +9,8 @@ HOOK_SH="$REPO_DIR/scripts/cast-session-end.sh"
 setup() {
   load 'helpers/setup'
   setup_temp_home
+  # A live Claude session exports both; each test sets the one it needs.
+  unset CLAUDE_CODE_SESSION_ID CAST_SESSION_ID
   export TMPDIR="$HOME/tmp"
   mkdir -p "$HOME/.claude/logs"
   mkdir -p "$TMPDIR"
@@ -81,7 +83,7 @@ teardown() {
     "INSERT INTO sessions (id, started_at, ended_at) VALUES ('test-safe', datetime('now'), NULL);"
 
   # Run the hook with a malicious SESSION_ID
-  export CLAUDE_SESSION_ID="'; DROP TABLE sessions; --"
+  export CAST_SESSION_ID="'; DROP TABLE sessions; --"
   run bash "$HOOK_SH" <<< ""
 
   # Must exit 0 (never block)
@@ -108,7 +110,7 @@ teardown() {
   sqlite3 "$TEST_DB" \
     "INSERT INTO sessions (id, started_at, ended_at) VALUES ('test-safe-2', datetime('now'), NULL);"
 
-  export CLAUDE_SESSION_ID="test|whoami; echo hacked"
+  export CAST_SESSION_ID="test|whoami; echo hacked"
   run bash "$HOOK_SH" <<< ""
 
   assert_success
@@ -125,7 +127,7 @@ teardown() {
 # ---------------------------------------------------------------------------
 
 @test "safe SESSION_ID (sess-abc123) → passes guard (no rejection)" {
-  export CLAUDE_SESSION_ID="sess-abc123"
+  export CAST_SESSION_ID="sess-abc123"
   run bash "$HOOK_SH" <<< ""
 
   # Hook must exit 0 (never block)
@@ -143,7 +145,7 @@ teardown() {
 # ---------------------------------------------------------------------------
 
 @test "SESSION_ID with mixed valid chars (Sess_Test-123) → passes guard" {
-  export CLAUDE_SESSION_ID="Sess_Test-123"
+  export CAST_SESSION_ID="Sess_Test-123"
   run bash "$HOOK_SH" <<< ""
 
   assert_success
@@ -156,11 +158,11 @@ teardown() {
 }
 
 # ---------------------------------------------------------------------------
-# 5. Default SESSION_ID when CLAUDE_SESSION_ID is unset passes guard
+# 5. Default SESSION_ID when CAST_SESSION_ID is unset passes guard
 # ---------------------------------------------------------------------------
 
-@test "unset CLAUDE_SESSION_ID → defaults to 'default', passes guard" {
-  unset CLAUDE_SESSION_ID
+@test "unset CAST_SESSION_ID → defaults to 'default', passes guard" {
+  unset CAST_SESSION_ID
   run bash "$HOOK_SH" <<< ""
 
   assert_success
@@ -177,7 +179,7 @@ teardown() {
 # ---------------------------------------------------------------------------
 
 @test "malformed SESSION_ID → _log_error appends to hook-errors.log" {
-  export CLAUDE_SESSION_ID="'; DROP --"
+  export CAST_SESSION_ID="'; DROP --"
   bash "$HOOK_SH" <<< "" >/dev/null 2>&1 || true
 
   # Check that hook-errors.log was written
@@ -191,7 +193,7 @@ teardown() {
 # ---------------------------------------------------------------------------
 
 @test "hook executes successfully on clean database" {
-  export CLAUDE_SESSION_ID="test-db-clean"
+  export CAST_SESSION_ID="test-db-clean"
   run bash "$HOOK_SH" <<< ""
 
   # Hook must always exit 0 (never blocks)
@@ -218,7 +220,7 @@ teardown() {
   sqlite3 "$TEST_DB" \
     "INSERT INTO agent_runs (id, session_id, started_at, status) VALUES ('stale-run-1', 'sess-x', '$old_ts', 'running');"
 
-  export CLAUDE_SESSION_ID="test-prune-no-reap"
+  export CAST_SESSION_ID="test-prune-no-reap"
   run bash "$HOOK_SH" <<< ""
   assert_success
 
@@ -241,7 +243,7 @@ teardown() {
 # ---------------------------------------------------------------------------
 
 @test "session-end prune runs cleanly — no prune-failure logged (v10 J-13a)" {
-  export CLAUDE_SESSION_ID="test-prune-clean"
+  export CAST_SESSION_ID="test-prune-clean"
   run bash "$HOOK_SH" <<< ""
   assert_success
 
@@ -269,7 +271,7 @@ teardown() {
   sqlite3 "$TEST_DB" \
     "INSERT INTO routing_events (id, session_id, timestamp, event_type) VALUES ('recent-routing-1', 'sess-x', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'test');"
 
-  export CLAUDE_SESSION_ID="test-prune-routing-boundary"
+  export CAST_SESSION_ID="test-prune-routing-boundary"
   run bash "$HOOK_SH" <<< ""
   assert_success
 
@@ -282,7 +284,7 @@ teardown() {
 
 # ---------------------------------------------------------------------------
 # Regression: Bug 2 — sessions.ended_at 100% NULL (session_id mismatch)
-# (was: hook read CLAUDE_SESSION_ID only; start-hook exports CAST_SESSION_ID)
+# (was: hook read CLAUDE_CODE_SESSION_ID only; the fix added a CAST_SESSION_ID tier)
 # ---------------------------------------------------------------------------
 
 @test "session_id from stdin JSON populates sessions.ended_at (Bug 2 fix)" {
@@ -308,7 +310,7 @@ teardown() {
   sqlite3 "$TEST_DB" \
     "INSERT INTO sessions (id, started_at) VALUES ('${session_uuid}', datetime('now'));"
 
-  # No stdin; CAST_SESSION_ID is set (as start-hook exports it)
+  # No stdin; CAST_SESSION_ID is set (as a CAST wrapper sets it)
   export CAST_SESSION_ID="$session_uuid"
   run bash "$HOOK_SH" <<< ""
   assert_success
@@ -371,7 +373,7 @@ teardown() {
   if (( BASH_VERSINFO[0] < 4 )); then
     skip "read -t 0 unavailable on bash <4; open-pipe guard not active on this runtime"
   fi
-  export CLAUDE_SESSION_ID="hang-regress-$$"
+  export CAST_SESSION_ID="hang-regress-$$"
 
   # Hard outer bound: perl alarm(10) kills the entire hook process if it blocks.
   # This converts a potential infinite hang into a bounded FAIL — a hang must
@@ -401,26 +403,21 @@ teardown() {
   wait "$hook_pid" 2>/dev/null || true
 }
 
-@test "old CLAUDE_SESSION_ID-only resolution fails to update row (demonstrates pre-fix behavior)" {
-  # This test documents that CLAUDE_SESSION_ID alone does NOT match the
-  # session_id written by the start-hook (which uses stdin JSON + CAST_SESSION_ID).
-  # With the fix in place this test confirms the OLD path is NOT the primary path.
-  local real_uuid="real-session-${BATS_TEST_NUMBER}"
+@test "no stdin + only CLAUDE_CODE_SESSION_ID → that live session's row and state stay" {
+  # Claude Code sets this in a session's own Bash, so a manual run there must not end the
+  # session. Hooks always receive the id on stdin.
+  local live="live-session-${BATS_TEST_NUMBER}" sd="$HOME/.claude/cast-state"
   sqlite3 "$TEST_DB" \
-    "INSERT INTO sessions (id, started_at) VALUES ('${real_uuid}', datetime('now'));"
+    "INSERT INTO sessions (id, started_at) VALUES ('${live}', datetime('now'));"
+  mkdir -m 700 -p "$sd"
+  : > "$sd/cast-session-start-${live}.epoch"
 
-  # Set CLAUDE_SESSION_ID to a DIFFERENT value (simulates the pre-fix mismatch)
-  export CLAUDE_SESSION_ID="wrong-session-id-${BATS_TEST_NUMBER}"
-  # No stdin and no CAST_SESSION_ID — so only CLAUDE_SESSION_ID is available
-  unset CAST_SESSION_ID
+  export CLAUDE_CODE_SESSION_ID="$live"
   run bash "$HOOK_SH" <<< ""
   assert_success
 
-  # The real row must NOT have ended_at (CLAUDE_SESSION_ID didn't match)
-  local ended_at
-  ended_at="$(sqlite3 "$TEST_DB" "SELECT ended_at FROM sessions WHERE id='${real_uuid}';" 2>/dev/null || echo "")"
-  [[ -z "$ended_at" ]]
-  unset CLAUDE_SESSION_ID
+  [ -z "$(sqlite3 "$TEST_DB" "SELECT ended_at FROM sessions WHERE id='${live}';")" ]
+  [ -e "$sd/cast-session-start-${live}.epoch" ]
 }
 
 # S3b: per-session state is cleaned from the 0700 ~/.claude/cast-state dir (validated id, no
@@ -437,7 +434,7 @@ teardown() {
   ln -s "$victim" "$sd/cast-blocked-sess-end-1-linked.count"
   : > "$TMPDIR/cast-blocked-sess-end-1-x.count"
   : > "$TMPDIR/cast-session-start-sess-end-1.epoch"
-  export CLAUDE_SESSION_ID="sess-end-1"
+  export CAST_SESSION_ID="sess-end-1"
   run bash "$HOOK_SH" <<< ""
   assert_success
   [ ! -e "$sd/cast-session-start-sess-end-1.epoch" ]
@@ -455,7 +452,7 @@ teardown() {
   mkdir -p "$victim_dir"
   : > "$victim_dir/cast-session-start-sess-end-2.epoch"
   ln -s "$victim_dir" "$HOME/.claude/cast-state"
-  export CLAUDE_SESSION_ID="sess-end-2"
+  export CAST_SESSION_ID="sess-end-2"
   run bash "$HOOK_SH" <<< ""
   assert_success
   [ -e "$victim_dir/cast-session-start-sess-end-2.epoch" ]

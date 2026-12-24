@@ -1,8 +1,8 @@
 {
-  "version": "10.10.0",
-  "versionTag": "v10.10.0",
+  "version": "10.11.0",
+  "versionTag": "v10.11.0",
   "agents": 27,
-  "tests": 4943,
+  "tests": 4966,
   "test_files": 265,
   "tables": 46,
   "commands": 14,

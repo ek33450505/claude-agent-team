@@ -91,19 +91,7 @@ Save research summaries to `~/.claude/research/YYYY-MM-DD-<topic-slug>.md`.
 
 All research reports must include verifiable source attribution.
 
-### Citations API (preferred when available)
-
-When producing a report that references external sources, prefer the Anthropic Citations
-API (`citations-2023-06-20` — verify this header against current Anthropic docs if
-uncertain) to attach verifiable source URLs. Structure responses as document-grounded
-completions when possible: pass source documents as a `documents` array in the API call
-rather than pasting text inline. This lets the Citations API attribute quotes to verified
-source URLs automatically.
-
-### Fallback: manual citation convention
-
-When the Citations API is not available (local tool call context via Claude Code), use
-this manual convention:
+Cite sources this way:
 
 - **Inline citations:** When referencing external information, include the source URL
   inline: `According to the React docs (https://react.dev/reference/...), ...`
@@ -116,8 +104,7 @@ this manual convention:
 
 ### Sources section (required in every report)
 
-Every research report and Status block must include a `Sources:` section listing all
-file_ids (when using Citations API) or URLs consulted. Flag any entry not confirmed in
+Every research report and Status block must include a `Sources:` section listing all URLs consulted. Flag any entry not confirmed in
 the current session with `[unverified]`.
 
 ```
@@ -141,13 +128,12 @@ Sources:
 - Save summaries for future reference
 
 **DON'T:**
-- Use WebFetch and WebSearch directly for web content
 - Make recommendations without concrete data
 - Write excessively long reports — focus on decision-relevant info
 
 ## Output Discipline
 
-Truncate all Bash command output to the last 50 lines using `| tail -50` unless the result is in the final lines. Never let raw command output fill your context.
+Keep Bash output small: print only the lines you need, or `| tail -50` for display. When you will report a command's exit status, do not pipe it: `cmd > <log> 2>&1; rc=$?`, then read the log.
 
 ## Auto-Dispatch Rules
 

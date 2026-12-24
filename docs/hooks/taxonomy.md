@@ -2,7 +2,7 @@
 
 ## Gate vs Observability vs Routing
 
-- **(a) GATE** — Fires on PreToolUse or PreCompact; may block the operation. Exit code 2 (PreToolUse) or `{"decision":"block"}` JSON body (PreCompact) stops execution. These are hard safety rails. Do NOT add `async: true` to gate hooks.
+- **(a) GATE** — Fires on PreToolUse; may block the operation. Exit code 2 stops execution. These are hard safety rails. Do NOT add `async: true` to gate hooks.
 - **(b) OBS (Observability)** — Always exits 0; logs, records metrics, or emits warnings to cast.db or the event stream. Never blocks. May use `async: true` when latency matters.
 - **(c) ROUTING** — Rewrites or intercepts the operation (e.g., injects a default answer, delegates to another script). Exits 0 but changes what Claude does next.
 
@@ -17,7 +17,7 @@
 | `cast-stat-claim-guard.sh` | PreToolUse (Write/Edit) | YES — blocks README badges with wrong test counts | **(a) GATE** | YES |
 | `cast-tilde-write-guard.sh` | PreToolUse (Write/Edit) | YES — blocks literal-tilde path writes | **(a) GATE** | YES |
 | `cast-no-fake-success-guard.sh` | PreToolUse (Write/Edit) | NO — exit 0, emits warn only | **(b) OBS** | YES (async) |
-| `cast-precompact-guard.sh` | PreCompact | NO exit 2 — returns `{"decision":"block"}` JSON | **(a) GATE** (native PreCompact protocol) | YES |
+| `cast-precompact-guard.sh` | PreCompact | NO — exit 0, no stdout; records repo state only | **(b) OBS** | YES |
 | `cast-precompact-memory-save.sh` | PreCompact | exit 0 | **(b) OBS** | YES |
 | `cast-subagent-stop-hook.sh` | SubagentStop | exit 0 | **(b) OBS** | YES |
 | `post-tool-hook.sh` | PostToolUse (Write/Edit/Agent/Bash) | exit 0 (delegates to cast-post-tool.py) | **(c) ROUTING** | YES |

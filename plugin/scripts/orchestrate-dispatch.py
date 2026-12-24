@@ -34,7 +34,7 @@ def _now_utc() -> str:
 def _session_id(env_var: str = 'CAST_SESSION_ID') -> str:
     return (
         os.environ.get('CAST_SESSION_ID')
-        or os.environ.get('CLAUDE_SESSION_ID')
+        or os.environ.get('CLAUDE_CODE_SESSION_ID')
         or 'unknown'
     )
 
@@ -104,7 +104,7 @@ def cmd_log_quality_gate(
         sys.stderr.write(f'[orchestrate-dispatch] import cast_db failed: {e}\n')
         sys.exit(0)
 
-    session_id = os.environ.get('CAST_SESSION_ID') or os.environ.get('CLAUDE_SESSION_ID') or 'unknown'
+    session_id = os.environ.get('CAST_SESSION_ID') or os.environ.get('CLAUDE_CODE_SESSION_ID') or 'unknown'
     now = _now_utc()
 
     # Normalize status: strip optional "Status: " prefix that orchestrator LLMs sometimes
@@ -238,7 +238,7 @@ def main() -> None:
     p_ld = subparsers.add_parser('log-dispatch', help='Log plan_sessions row')
     p_ld.add_argument('--plan', required=True, help='plan file path')
     p_ld.add_argument('--session-id', default='', dest='session_id',
-                      help='explicit session ID (falls back to CAST_SESSION_ID/CLAUDE_SESSION_ID env)')
+                      help='explicit session ID (falls back to CAST_SESSION_ID/CLAUDE_CODE_SESSION_ID env)')
 
     # log-quality-gate
     p_qg = subparsers.add_parser('log-quality-gate', help='Log quality_gates row')

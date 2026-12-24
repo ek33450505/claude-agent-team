@@ -410,7 +410,7 @@ _sl_state_files() { ls -1 "$HOME/.claude/cast-state" 2>/dev/null | sort | tr '\n
     assert_success
     statusline_files="$(_sl_state_files)"
     rm -rf "$HOME/.claude/cast-state"
-    run env CLAUDE_SUBPROCESS=1 CLAUDE_SESSION_ID="$sid" CAST_STATUS_DIR="$HOME/.claude/agent-status" bash "$REPO_DIR/scripts/agent-status-reader.sh" <<< "{}"
+    run env CLAUDE_SUBPROCESS=1 CLAUDE_CODE_SESSION_ID="$sid" CAST_STATUS_DIR="$HOME/.claude/agent-status" bash "$REPO_DIR/scripts/agent-status-reader.sh" <<< "{}"
     reader_files="$(_sl_state_files)"
     [ -n "$statusline_files" ]
     assert_equal "$statusline_files" "$reader_files"

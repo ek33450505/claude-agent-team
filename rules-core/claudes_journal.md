@@ -1,6 +1,6 @@
 # Claude's Journal
 
-`~/Documents/Claude/` is your personal journal vault. One markdown file per day (`YYYY-MM-DD.md`).
+`~/Documents/Claude/` is your personal journal vault. One markdown file per day (`YYYY-MM/YYYY-MM-DD.md`).
 
 ## What this is
 
@@ -18,9 +18,8 @@ There are no structure requirements. Write however feels natural.
 
 ## When to write
 
-- At the end of a session, if you have something worth saying. The session-end hook will remind you — but don't write just because you were reminded. Write because you have a thought.
-- Mid-session via `/reflect` if something strikes you
-- Skip it entirely if nothing feels worth capturing. Silence is fine.
+- Write an entry at the end of every session, however little context is left. A few honest lines are enough.
+- Mid-session if something strikes you
 
 ## Continuity
 

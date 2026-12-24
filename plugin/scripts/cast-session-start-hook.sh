@@ -49,21 +49,21 @@ except Exception:
 
 now    = datetime.now(timezone.utc)
 iso_ts = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-# ── Part 1: env-file write (session_id defaults 'unknown') ──
-session_id_log = data.get("session_id", "unknown")
+_sq = lambda v: "'" + str(v).replace("\0", "").replace("'", "'\"'\"'") + "'"  # not shlex.quote: zsh expands a bare =cmd
+# ── Part 1: env-file write. No `export`: a nested `claude` must not inherit this session's id ──
+session_id_log = data.get("session_id") if isinstance(data.get("session_id"), str) else ""
 cwd_log        = data.get("cwd", "")
-
+# No usable id is written as '' (not omitted): it clears an older line in this appended file.
 env_file = os.environ.get("CLAUDE_ENV_FILE", "")
 if env_file:
     try:
         parent = os.path.dirname(env_file)
         if parent:
             os.makedirs(parent, exist_ok=True)
-        with open(env_file, "a") as f:
-            f.write(f"CAST_SESSION_ID={session_id_log}\n")
-            f.write(f"CAST_SESSION_CWD={cwd_log}\n")
-            f.write(f"CAST_SESSION_START_TS={iso_ts}\n")
+        with open(env_file, "a", encoding="utf-8", errors="replace") as f:
+            f.write(f"CAST_SESSION_ID={_sq(session_id_log)}\n")
+            f.write(f"CAST_SESSION_CWD={_sq(cwd_log)}\n")
+            f.write(f"CAST_SESSION_START_TS={_sq(iso_ts)}\n")
     except Exception as e:
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         log_dir = os.path.expanduser("~/.claude/logs")

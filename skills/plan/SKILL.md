@@ -25,6 +25,7 @@ Write a plan file under `~/.claude/plans/` using the Write tool:
 The ADM block must follow this schema:
 ```json dispatch
 {
+  "target_branch": "feature/<slug>",
   "batches": [
     {
       "id": 1,
@@ -37,6 +38,8 @@ The ADM block must follow this schema:
   ]
 }
 ```
+
+`target_branch` is required; `/orchestrate` stops without it.
 
 Use `"subagent_type": "main"` for tasks the orchestrator handles inline. Use named agents (e.g. `"code-reviewer"`, `"commit"`) for delegated tasks. Group independent tasks into parallel batches.
 

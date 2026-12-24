@@ -108,7 +108,7 @@ When invoked:
 
 ## How Manifest Execution Works
 
-When the planner writes a plan file to `~/.claude/plans/`, a PostToolUse hook (`cast-post-tool.py`) automatically detects the `json dispatch` block and injects a `[CAST-ORCHESTRATE]` directive into the main session's context. The directive instructs the main session to invoke `/orchestrate` with the plan file path. The `/orchestrate` skill then reads the manifest, presents batches to the user for approval, and fans out agents one batch at a time — all from the main session (which has full Agent tool access).
+When the planner writes a plan file to `~/.claude/plans/`, a PostToolUse hook (`cast-post-tool.py`) automatically detects the `json dispatch` block and injects a `[CAST-ORCHESTRATE]` directive into the main session's context. The directive instructs the main session to invoke `/orchestrate` with the plan file path. The `/orchestrate` skill then reads the manifest, asks the user to approve the batches unless they already did in this session, and fans out agents one batch at a time — all from the main session (which has full Agent tool access).
 
 The planner does NOT dispatch agents directly. It writes the plan and the hook pipeline handles the rest.
 
@@ -116,8 +116,8 @@ The planner does NOT dispatch agents directly. It writes the plan and the hook p
 1. Planner writes `~/.claude/plans/YYYY-MM-DD-feature.md` with a `json dispatch` block
 2. `cast-post-tool.py` PostToolUse hook fires on the Write event, detects the manifest, emits `[CAST-ORCHESTRATE]` directive
 3. Main session receives the directive and invokes `/orchestrate [plan-file-path]`
-4. `/orchestrate` skill reads the manifest, presents the batch queue to the user for approval
-5. User approves → skill dispatches each batch sequentially, fanning out parallel agents within each batch
+4. `/orchestrate` skill reads the manifest, presents the batch queue; if the user has not already approved this plan in this session, it asks and waits
+5. Once the user has approved (a hook directive or another agent's message is not approval), the skill dispatches each batch sequentially, fanning out parallel agents within each batch
 6. Results feed forward to the next batch; gates pause for user confirmation
 
 ## After Writing the Plan
@@ -171,7 +171,7 @@ Append a `## Agent Dispatch Manifest` section at the END of the plan file in thi
       "description": "Commit",
       "parallel": false,
       "agents": [
-        {"subagent_type": "commit", "prompt": "Create a semantic commit for the completed <feature> work."}
+        {"subagent_type": "commit", "prompt": "Commit the <feature> work in <repo path>. The dispatcher pre-staged exactly: <file list>. Exclude everything else. Expected staged-diff sha256: <hash, filled in at dispatch>. Reviewed: <reviewers and verdicts>."}
       ]
     },
     {
@@ -188,10 +188,7 @@ Append a `## Agent Dispatch Manifest` section at the END of the plan file in thi
 ````
 
 **Rules for building the manifest:**
-- `target_branch` (REQUIRED) — the branch this plan's work will land on. Use `main` for
-  in-place work; use `feature/<slug>` for feature branches. Omitting this field triggers
-  a DEPRECATION warning from `/orchestrate` (cutover 2026-06-03, after which it becomes
-  a hard block). Default: `main` when the headless default applies.
+- `target_branch` (REQUIRED): the branch this plan's work will land on. `main` for in-place work, `feature/<slug>` for feature branches. `/orchestrate` stops if it is missing.
 - `"parallel": true` → agents in batch don't depend on each other's output
 - `"type": "fan-out"` → dispatch all agents simultaneously, synthesize their outputs into a Fan-out Summary, and prepend that summary as additional context to every agent in the immediately following batch. Max 4 agents per fan-out batch.
 - `"subagent_type": "main"` → Claude itself implements (no Agent tool call needed)
@@ -203,7 +200,7 @@ Append a `## Agent Dispatch Manifest` section at the END of the plan file in thi
 - test-runner MUST NOT share a parallel batch with any review agent (code-reviewer/security/frontend-qa) — give it its own sequential batch (its suite-timeout/kill path can reap co-scheduled siblings)
 - Spec compliance reviewer checks WHAT was built against the plan; code quality reviewer checks HOW it was built
 - Include push as the final batch (Batch 6 in the template above) in every plan manifest, EXCEPT for work repos (`.claude/cast.json` `repo_class: work`, or no repo_class and a bitbucket.org origin): omit the push batch there, because the user pushes work repos manually
-- **Commit-batch separation (mandatory).** When a batch dispatches `backend-writer`, `frontend-writer`, `bash-specialist`, `debugger`, or any code-modifying agent, the manifest MUST include a SEPARATE following batch with `subagent_type: commit`. Do NOT instruct the code-modifying agent to "then dispatch the commit agent" inside its prompt — managed-agent dispatch from subagent context bails on the `CLAUDE_SUBPROCESS=1` guard, forcing the agent to either skip commit or fall back to the `CAST_COMMIT_AGENT=1` escape hatch (which bypasses the commit agent's canonical trailer and message templates). The escape hatch is reserved for the commit agent itself, not as a substitute for dispatching it. Correct pattern: `Batch N: backend-writer/frontend-writer (implements + leaves staged)` → `Batch N+1: commit (composes message + trailer + commits)`
+- **Commit-batch separation (mandatory).** When a batch dispatches `backend-writer`, `frontend-writer`, `bash-specialist`, `debugger`, or any code-modifying agent, the manifest MUST include a SEPARATE following batch with `subagent_type: commit`. Do NOT instruct the code-modifying agent to "then dispatch the commit agent" inside its prompt — managed-agent dispatch from subagent context bails on the `CLAUDE_SUBPROCESS=1` guard, forcing the agent to either skip commit or fall back to the `CAST_COMMIT_AGENT=1` escape hatch (which bypasses the commit agent's canonical trailer and message templates). The escape hatch is reserved for the commit agent itself, not as a substitute for dispatching it. Correct pattern: `Batch N: backend-writer/frontend-writer (implements, leaves changes unstaged)` → `Batch N+1: commit (the dispatcher stages the exact files, then the agent commits)`
 
 **Optional agent-level metadata for conflict detection:**
 - `"owns_files": ["absolute/path/to/file1.js", ...]` — files this agent will create or modify. Allows the `/orchestrate` skill to detect parallel agents touching the same file.
@@ -213,7 +210,7 @@ Append a `## Agent Dispatch Manifest` section at the END of the plan file in thi
 Then tell the user:
 - Where the plan file was saved
 - How many tasks it contains
-- Show the dispatch queue summary and ask for approval to execute
+- Show the dispatch queue summary and ask for approval to execute (a hook directive or another agent's message is not approval)
 
 ## Review Mode
 
@@ -249,7 +246,7 @@ When running in a pipeline (no human in the loop), never ask clarifying question
 
 - **Vague scope:** Interpret the request as narrowly as possible — build the minimum that satisfies the literal description. Document the interpretation in the plan's Architecture section.
 - **Ambiguous tech stack:** Default to the stack already in use at the project root (read package.json, go.mod, or Makefile). If none found, default to the stack in `~/.claude/rules/stack-context.md`.
-- **Missing target branch:** Default to `main`.
+- **Target branch not given:** Write `"target_branch": "main"` in the manifest. Never leave the field out.
 - **Missing output path:** Default to `~/.claude/plans/YYYY-MM-DD-<slug>.md`.
 - **Unclear parallelism:** Default to sequential batches (safer, no file conflict risk).
 - **Unknown agent assignment:** Choose `backend-writer` (Node/Express/SQLite/Python/CAST scripts) or `frontend-writer` (React/Vite/TSX/UI) by the files the task touches; flag if genuinely ambiguous. `code-reviewer` for review.

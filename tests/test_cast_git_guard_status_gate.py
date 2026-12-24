@@ -71,7 +71,7 @@ class _Base(unittest.TestCase):
         env = mock.patch.dict(os.environ, {'HOME': self.home})
         env.start()
         self.addCleanup(env.stop)
-        for k in ('CAST_POLICY_OVERRIDE', 'CLAUDE_SESSION_ID', 'CLAUDE_DIR'):
+        for k in ('CAST_POLICY_OVERRIDE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_DIR'):
             os.environ.pop(k, None)
 
     def write(self, name, content, age_secs=0, d=None):

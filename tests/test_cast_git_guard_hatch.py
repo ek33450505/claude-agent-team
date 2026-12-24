@@ -752,7 +752,7 @@ class TestHatchAuditIdentity(unittest.TestCase):
         self._orig_home = os.environ.get('HOME')
         self._orig_cwd = os.getcwd()
         self._orig_env = {k: os.environ.pop(k, None)
-                          for k in ('CAST_SESSION_ID', 'CLAUDE_SESSION_ID')}
+                          for k in ('CAST_SESSION_ID', 'CLAUDE_CODE_SESSION_ID')}
         self._tmp = os.path.realpath(tempfile.mkdtemp(prefix='cast-hatch-ident-'))
         self.home = os.path.join(self._tmp, 'home')
         os.makedirs(self.home)

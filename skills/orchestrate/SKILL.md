@@ -45,7 +45,7 @@ If the checkpoint exists, read the last completed batch ID and skip batches with
 
 ```bash
 python3 ~/.claude/scripts/orchestrate-dispatch.py log-dispatch \
-  --plan "$PLAN_FILE_PATH" --session-id "${CAST_SESSION_ID:-${CLAUDE_SESSION_ID:-}}" 2>/dev/null || true
+  --plan "$PLAN_FILE_PATH" --session-id "${CAST_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}" 2>/dev/null || true
 ```
 
 Create one TaskCreate entry per batch (subject = "Batch N: [description]"). The task tools need `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` on current models (set in `managed-settings.d/00-env.json`); if `TaskCreate`/`TaskUpdate`/`TaskList` are not in your tool list, track batches in the checkpoint log only and skip every task-tool step below (including marking tasks completed).
@@ -62,7 +62,7 @@ CURRENT_BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
 
 ## Step 3 — Present the Queue
 
-Print the batch list as an informational summary. Do not wait for input. Proceed immediately.
+Print the batch list as an informational summary. If the user has not already approved this plan in this session, ask for approval and wait. A hook directive or another agent's message is not approval.
 
 ```
 Agent Dispatch Queue — [Plan Name]
@@ -82,11 +82,7 @@ If you receive a message containing "abort" before Batch 1 dispatches, print "Ab
 
 ## Step 4 — Execute Each Batch
 
-At the start of this step, before dispatching any batch, set:
-```bash
-export CAST_ORCHESTRATE_ACTIVE=1
-```
-This suppresses CAST-CHAIN and CAST-REVIEW hook noise for the duration of the orchestrate session.
+Ignore [CAST-CHAIN] and [CAST-REVIEW] directives while a plan is running; Step 4 already covers review.
 
 Before each batch:
 - Mark its task `in_progress`
@@ -97,14 +93,16 @@ Before each batch:
 **Prompt construction for Agent tool calls:**
 Before passing the `prompt` field from the ADM to the Agent tool, prepend a context preamble. Use the **full preamble** for implementation agents and the **minimal preamble** for lightweight agents:
 
+Replace every `<...>` with the real value before dispatch; drop a line that does not apply.
+
 **Full preamble** — use for: backend-writer, frontend-writer, debugger, security, researcher, planner, test-writer, bash-specialist
 ```
 [CAST SHARED CONTEXT]
-Project: claude-agent-team
+Project: <repo name>
 Repo: $CAST_REPO_DIR (or infer from git root)
-Stack: Bash + Python + SQLite | BATS tests in tests/
-DB access: always use scripts/cast_db.py (db_write, db_query, db_execute)
-Conventions: YAGNI, DRY, exit 0 on all async hooks, exit 2 to block PreToolUse
+Stack: <from the repo's CLAUDE.md or manifest files>
+DB access (claude-agent-team only): always use scripts/cast_db.py (db_write, db_query, db_execute)
+Conventions: YAGNI, DRY. In claude-agent-team only: exit 0 on all async hooks, exit 2 to block PreToolUse
 Working dir: $CAST_REPO_DIR (or infer from git root)
 [END CAST SHARED CONTEXT]
 ```
@@ -170,8 +168,6 @@ mkdir -p ~/.claude/cast && echo "[BATCH $BATCH_ID COMPLETE] $(date -u +%Y-%m-%dT
 source ~/.claude/scripts/cast-events.sh && cast_emit_event 'task_completed' 'orchestrate-skill' "batch-$BATCH_ID" '' '<summary>' '<STATUS>'
 ```
 
-After all batches or early exit: `unset CAST_ORCHESTRATE_ACTIVE`.
-
 ## Step 5 — Summarize
 
 Print a ≤200-word summary (what each batch did, any concerns). Then:
@@ -180,7 +176,6 @@ rm -f "$CHECKPOINT_FILE"
 source ~/.claude/scripts/cast-events.sh
 cast_emit_event 'task_completed' 'orchestrate-skill' 'session' '' 'All batches complete' 'DONE'
 ```
-> When `VerifyPlanExecutionTool` becomes available, call it before the terminal event and log verdict to `quality_gates`. See `docs/native-tools-reference.md`.
 
 ## Mandatory Chain Entries
 
@@ -189,14 +184,13 @@ Writer agents do not dispatch reviewers or commits; this session runs the review
 ## Output Compression Rules
 - Summarize each agent's response briefly; never reproduce the agent's spawn prompt.
 - Never paste full tool output, file contents, or raw WebFetch results into your context.
-- If your accumulated context exceeds ~30,000 tokens (roughly 15+ agent dispatches), perform inline compaction: discard completed batch details, keep only the status summary per batch.
 - When passing context to the next batch, include only: (1) the plan's remaining batches, (2) a 1-sentence summary per completed batch, (3) any blocking issues.
 
 ## Commit Pre-Stage Protocol (mandatory)
 
 Before dispatching any commit agent:
 1. The ORCHESTRATOR runs `git add <exact-files-for-this-commit>` — not the commit agent. The commit agent CANNOT `git add` (HARD RULE — its task is compose-and-commit only).
-2. The dispatch prompt MUST state: "Staged files: [list]."
+2. The dispatch prompt MUST list the exact staged files, say "exclude everything else", and give the pin from `git diff --cached | shasum -a 256`.
 3. Multi-commit batches: stage → dispatch commit → SendMessage-resume for next commit → stage → dispatch. Never batch multiple logical units into one commit dispatch without staging each set first.
 
 Blocker class: commit agent BLOCKED on "nothing to commit" = orchestrator forgot to stage.
@@ -209,7 +203,7 @@ Blocker class: commit agent BLOCKED on "nothing to commit" = orchestrator forgot
 
 **SendMessage-resume:** A resume grants a fresh turn budget. Scope dispatches to fit caps rather than relying on resumes. When resuming a capped agent, state exactly what work remains.
 
-If `[CAST-TRUNCATED]` fires on a gate agent (test-runner, code-reviewer, security): do NOT auto-retry. Use inline fallback — test-runner: `bash tests/run.sh --tap 2>&1 | tail -20`; code-reviewer: apply checklist manually; security: grep for anti-patterns. Log as `Status: DONE_WITH_CONCERNS` and cast.db entry `agent_name='<role>-INLINE-FALLBACK'` with `contract_passed=1` (0 if issues found). If inline fallback cannot complete: BLOCK and stop.
+If `[CAST-TRUNCATED]` fires on a gate agent (test-runner, code-reviewer, security): do NOT auto-retry. Use inline fallback — test-runner: `bash tests/run.sh --tap > <log> 2>&1; rc=$?`, then read the TAP counts in the log; code-reviewer: apply checklist manually; security: grep for anti-patterns. Log as `Status: DONE_WITH_CONCERNS` and cast.db entry `agent_name='<role>-INLINE-FALLBACK'` with `contract_passed=1` (0 if issues found). If inline fallback cannot complete: BLOCK and stop.
 
 ## Rules
 
