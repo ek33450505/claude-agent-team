@@ -636,6 +636,8 @@ rm -f "$CLAUDE_DIR/scripts/cast-exec.sh"
 rm -f "$CLAUDE_DIR/commands/doctor.md" "$CLAUDE_DIR/commands/feature.md" "$CLAUDE_DIR/commands/secure.md" "$CLAUDE_DIR/commands/test.md"
 rm -f "$CLAUDE_DIR/commands/laconic.md" "$CLAUDE_DIR/commands/merge.md" "$CLAUDE_DIR/commands/orchestrate.md" "$CLAUDE_DIR/commands/plan.md"
 rm -rf "$CLAUDE_DIR/skills/careful-mode" "$CLAUDE_DIR/skills/freeze-mode" "$CLAUDE_DIR/skills/wizard" "$CLAUDE_DIR/skills/ship"
+# Remove the row-total recost tool retired in v10.10.0; cast-rebuild-agent-cost.py replaces it
+rm -f "$CLAUDE_DIR/scripts/cast-recost-agent-runs.py"
 # v7.5 Phase 7: removed dead reference skills
 rm -rf "$CLAUDE_DIR/skills/compact-discipline" "$CLAUDE_DIR/skills/thinking-budget"
 # Remove config retired in v7.5 Phase 6b (config-rot sweep, #152)
@@ -720,7 +722,12 @@ chmod 600 "$CLAUDE_DIR"/managed-settings.d/*.json 2>/dev/null || true
 
 # --- Regenerate ~/.claude/settings.json from fragments ---
 if [ -x "$CLAUDE_DIR/scripts/cast-merge-settings.sh" ]; then
-    if bash "$CLAUDE_DIR/scripts/cast-merge-settings.sh" "$CLAUDE_DIR/settings.json" 2>&1 | tail -1; then
+    # Capture first so the if sees the script's own status, then show every WARNING/ERROR
+    # line plus the last line (normally "merged N fragments").
+    merge_rc=0
+    merge_out="$(bash "$CLAUDE_DIR/scripts/cast-merge-settings.sh" "$CLAUDE_DIR/settings.json" 2>&1)" || merge_rc=$?
+    printf '%s\n' "$merge_out" | awk 'NR > 1 && prev ~ /WARNING|ERROR/ { print prev } { prev = $0 } END { print prev }'
+    if [ "$merge_rc" -eq 0 ]; then
         success "  Settings merged from fragments → ~/.claude/settings.json"
     else
         warn "  Settings merge failed — settings.json may be stale. Run: bash ~/.claude/scripts/cast-merge-settings.sh"

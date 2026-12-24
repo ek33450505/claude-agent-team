@@ -4,6 +4,27 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+## [10.10.0] — 2026-12-23
+
+### Changed
+- **The shipped default model is the `sonnet` alias** instead of the pinned `claude-sonnet-5`, which had fallen two
+  releases behind. New Sonnet versions now arrive with Claude Code. To pin one, set `"model"` in a personal settings
+  fragment (see `docs/agents/AGENT-ROSTER.md`).
+- The shipped top-level `effortLevel` is gone. Claude Code ignores it in user settings for Opus 5.5, Sonnet 5.5,
+  Haiku 5.5, Fable 5.2 and newer models, which start at `medium` (Claude Code's model configuration docs, December 2026).
+  Use `/effort` to save a level per model.
+
+### Fixed
+- **Every install erased the effort levels saved with `/effort`.** `cast-merge-settings.sh` rebuilds `settings.json` from
+  fragments only; it now carries over each model's saved `effortLevel` and `autoCompactWindow` from the existing file, and
+  the saved values win. Nothing else in the old file is kept, `maxEffortLevel` included, and anything dropped from
+  `modelSettings` prints a warning.
+
+### Removed
+- **`scripts/cast-recost-agent-runs.py`.** It repriced `agent_runs` rows from their summed token totals, so it could not
+  apply per-response pricing and would now overwrite better data. `cast-rebuild-agent-cost.py`, which rebuilds cost from
+  transcripts, replaces it. The installer removes the installed copy.
+
 ## [10.9.2] — 2026-12-23
 
 ### Fixed
