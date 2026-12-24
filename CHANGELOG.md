@@ -4,6 +4,8 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+## [10.12.0] — 2026-12-24
+
 ### Changed
 - **Past work is searched on demand.** A new rule, "Finding Past Work", tells Claude to search session handoffs and memories
   when a request depends on earlier work, and to fall back to `cast ask`.
