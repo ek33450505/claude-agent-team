@@ -25,6 +25,35 @@ load 'test_helper/bats-assert/load'
 REPO_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
 DISPATCH="$REPO_DIR/scripts/cast-pretool-dispatch.py"
 ASK_FRAGMENT="$REPO_DIR/managed-settings.d/12-ask.json"
+
+# Known Neon write tools; each must be matched by some 12-ask.json ask entry.
+NEON_WRITE_TOOLS="mcp__neon__delete_branch
+mcp__neon__delete_project
+mcp__neon__create_branch
+mcp__neon__create_project
+mcp__neon__reset_from_parent
+mcp__neon__run_sql
+mcp__neon__run_sql_transaction
+mcp__neon__prepare_database_migration
+mcp__neon__complete_database_migration
+mcp__neon__prepare_query_tuning
+mcp__neon__complete_query_tuning
+mcp__neon__configure_neon_auth
+mcp__neon__provision_neon_auth
+mcp__neon__provision_neon_data_api
+mcp__neon__grant_access
+mcp__neon__update_project
+mcp__neon__restore_snapshot
+mcp__neon__finalize_branch_restore
+mcp__neon__recover_project
+mcp__neon__rotate_credential
+mcp__neon__deploy_function
+mcp__neon__register_functions_custom_domain
+mcp__neon__restart_postgres_endpoint
+mcp__neon__start_postgres_endpoint
+mcp__neon__suspend_postgres_endpoint
+mcp__neon__disable_auth
+mcp__neon__presign_storage_object"
 MERGE_SH="$REPO_DIR/scripts/cast-merge-settings.sh"
 
 payload() {
@@ -100,9 +129,23 @@ sys.stdout.write("" if v is None else str(v))
 ' "$1" "$2"
 }
 
+# invalidate_egress_policy -- give the TEMP-HOME copy of the egress policy a shape
+# error. The once-per-session "policy missing or invalid" notice is then the
+# egress advisory a Neon call gets (HOME is fresh per test, so it always shows).
+invalidate_egress_policy() {
+  [[ -f "$HOME/.cast-test-home" ]] || { echo "refusing: HOME is not a test fixture" >&2; return 1; }
+  python3 - "$HOME/.claude/config/egress-policy.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+d["safelist_hosts"]["hosts"] = [5]
+json.dump(d, open(p, "w"))
+PY
+}
+
 # unclassify_neon_in_policy -- rewrite the TEMP-HOME copy of the egress policy so
-# "neon" is an UNKNOWN server: its egress verdict becomes 'warn', which is how a
-# Neon call gets an egress advisory (the repo policy is never touched).
+# "neon" is an UNKNOWN server: recorded as 'warn' but never advised (the repo
+# policy is never touched).
 unclassify_neon_in_policy() {
   [[ -f "$HOME/.cast-test-home" ]] || { echo "refusing: HOME is not a test fixture" >&2; return 1; }
   python3 - "$HOME/.claude/config/egress-policy.json" <<'PY'
@@ -964,9 +1007,8 @@ sys.exit(1)' <<< "$fixture"
 }
 
 @test "combined: egress advisory + ask are folded into ONE JSON object (top-level)" {
-  # Policy copy in the temp HOME with neon unclassified -> egress verdict 'warn'.
-  # cwd = temp HOME so the repo's config/egress-policy.json is not the first candidate.
-  unclassify_neon_in_policy
+  # Invalid policy copy in the temp HOME -> the egress advisory is the policy notice.
+  invalidate_egress_policy
   run_dispatch_stdout "$(payload mcp__neon__restore_snapshot snapshotId=s-1)" "$HOME"
   assert_success
   local out="$output"
@@ -976,11 +1018,11 @@ sys.exit(1)' <<< "$fixture"
   run hook_json_get "$out" additionalContext
   assert_success
   assert_output --partial "[CAST-EGRESS:warn]"
-  assert_output --partial "UNKNOWN MCP server 'neon'"
+  assert_output --partial "egress policy missing or invalid"
 }
 
 @test "combined: egress advisory + ask are folded into ONE JSON object (CLAUDE_SUBPROCESS=1)" {
-  unclassify_neon_in_policy
+  invalidate_egress_policy
   export CLAUDE_SUBPROCESS=1
   run_dispatch_stdout "$(payload mcp__neon__restore_snapshot snapshotId=s-1)" "$HOME"
   assert_success
@@ -990,17 +1032,32 @@ sys.exit(1)' <<< "$fixture"
   assert_output "ask"
   run hook_json_get "$out" additionalContext
   assert_output --partial "[CAST-EGRESS:warn]"
+  assert_output --partial "egress policy missing or invalid"
 }
 
 @test "advisory-only path unchanged: warn verdict on a SAFE Neon read → additionalContext, no permissionDecision" {
-  unclassify_neon_in_policy
+  invalidate_egress_policy
   run_dispatch_stdout "$(payload mcp__neon__list_projects)" "$HOME"
   assert_success
   local out="$output"
   assert_one_json_doc "$out"
   run hook_json_get "$out" additionalContext
   assert_output --partial "[CAST-EGRESS:warn]"
+  assert_output --partial "egress policy missing or invalid"
   refute_in "$out" permissionDecision
+}
+
+@test "quiet egress never swallows the ask: unknown neon server + risky tool → ask, no CAST-EGRESS text" {
+  unclassify_neon_in_policy
+  run_dispatch_stdout "$(payload mcp__neon__restore_snapshot snapshotId=s-1)" "$HOME"
+  assert_success
+  local out="$output"
+  assert_one_json_doc "$out"
+  refute_in "$out" CAST-EGRESS
+  run hook_json_get "$out" permissionDecision
+  assert_output "ask"
+  run tail -1 "$EGRESS_LOG"
+  assert_output --partial '"unknown_server":true'
 }
 
 # --- 12-ask.json fragment -----------------------------------------------------
@@ -1023,26 +1080,12 @@ assert isinstance(perms['ask'], list) and len(perms['ask']) > 0
 
 @test "12-ask.json ask list covers the known Neon write tool names" {
   run python3 -c "
-import json
-d = json.load(open('$ASK_FRAGMENT'))
-ask = set(d['permissions']['ask'])
-required = {
-    'mcp__neon__delete_branch', 'mcp__neon__delete_project',
-    'mcp__neon__create_branch', 'mcp__neon__create_project',
-    'mcp__neon__reset_from_parent', 'mcp__neon__run_sql',
-    'mcp__neon__run_sql_transaction',
-    'mcp__neon__prepare_database_migration',
-    'mcp__neon__complete_database_migration',
-    'mcp__neon__prepare_query_tuning', 'mcp__neon__complete_query_tuning',
-    'mcp__neon__configure_neon_auth', 'mcp__neon__provision_neon_auth',
-    'mcp__neon__provision_neon_data_api',
-    # HIGH fix (2026-08-24): previously-missing verbs' belt-and-braces names.
-    'mcp__neon__grant_access', 'mcp__neon__update_project',
-    # CRITICAL fix (2026-08-24): credential-returning tool.
-    'mcp__neon__get_connection_string',
-}
-missing = required - ask
-assert not missing, f'missing from ask list: {missing}'
+import fnmatch, json
+ask = json.load(open('$ASK_FRAGMENT'))['permissions']['ask']
+required = '''$NEON_WRITE_TOOLS'''.split() + ['mcp__neon__get_connection_string']
+assert len(required) == 28, len(required)
+missing = [t for t in required if not any(fnmatch.fnmatchcase(t, a) for a in ask)]
+assert not missing, f'not matched by any ask entry: {missing}'
 "
   assert_success
 }
@@ -1065,7 +1108,7 @@ assert not missing, f'missing verb globs from ask list: {missing}'
 
 @test "12-ask.json ask list covers the 2026-10-03 drift verbs" {
   run python3 -c "
-import json
+import fnmatch, json
 d = json.load(open('$ASK_FRAGMENT'))
 ask = set(d['permissions']['ask'])
 required_globs = {
@@ -1074,20 +1117,12 @@ required_globs = {
     'mcp__neon__restart*', 'mcp__neon__start*', 'mcp__neon__suspend*',
     'mcp__neon__disable*', 'mcp__neon__presign*',
 }
-required_literals = {
-    'mcp__neon__restore_snapshot', 'mcp__neon__finalize_branch_restore',
-    'mcp__neon__recover_project', 'mcp__neon__rotate_credential',
-    'mcp__neon__deploy_function',
-    'mcp__neon__register_functions_custom_domain',
-    'mcp__neon__restart_postgres_endpoint',
-    'mcp__neon__start_postgres_endpoint',
-    'mcp__neon__suspend_postgres_endpoint', 'mcp__neon__disable_auth',
-    'mcp__neon__presign_storage_object',
-}
+required_tools = '''$NEON_WRITE_TOOLS'''.split()
+assert required_tools
 missing_globs = required_globs - ask
 assert not missing_globs, f'missing drift verb globs: {missing_globs}'
-missing_literals = required_literals - ask
-assert not missing_literals, f'missing drift literals: {missing_literals}'
+unmatched = [n for n in required_tools if not any(fnmatch.fnmatchcase(n, a) for a in ask)]
+assert not unmatched, f'drift tools not matched by any ask entry: {unmatched}'
 "
   assert_success
 }
@@ -1220,25 +1255,21 @@ assert not overlap, f'safe-read tool(s) present in ask list (policy contradictio
   assert_success
 }
 
-@test "drift: every literal (non-glob) 12-ask.json ask entry classifies non-safe in the Python guard" {
-  run python3 -c "
-import json
-d = json.load(open('$ASK_FRAGMENT'))
-ask = d['permissions']['ask']
-literals = [a for a in ask if '*' not in a]
-print('\n'.join(literals))
-"
-  assert_success
-  local literals="$output"
+@test "drift: every known Neon write tool classifies non-safe in the Python guard" {
+  local names="$NEON_WRITE_TOOLS
+mcp__neon__get_connection_string"
+  local name checked=0
   while IFS= read -r name; do
     [[ -z "$name" ]] && continue
     rm -f "$NOTIFY_QUEUE"
     run_dispatch "$(payload "$name")"
     if [[ ! -f "$NOTIFY_QUEUE" ]]; then
-      echo "REGRESSION: ask-listed literal $name classified SAFE by the Python guard (policy contradiction)" >&2
+      echo "REGRESSION: write tool $name classified SAFE by the Python guard (policy contradiction)" >&2
       return 1
     fi
-  done <<< "$literals"
+    checked=$((checked + 1))
+  done <<< "$names"
+  [ "$checked" -eq 28 ]
 }
 
 @test "no mid-string *credential*/*password*/*connection* globs remain in 12-ask.json (found inert)" {
@@ -1267,7 +1298,7 @@ p = d.get('permissions', {})
 assert p.get('allow'), 'permissions.allow missing/empty after merge'
 assert p.get('deny'), 'permissions.deny missing/empty after merge'
 assert p.get('ask'), 'permissions.ask missing/empty after merge'
-assert 'mcp__neon__delete_branch' in p['ask']
+assert 'mcp__neon__delete*' in p['ask']
 "
   assert_success
 }
