@@ -2,7 +2,7 @@
 
 > Shim usage, keychain setup, convergence status, and roadmap moved off the always-on
 > `rules/managed-agents.md` surface (v7.5 Phase 1, 2026-06-09). The behavioral rule
-> (prefer Managed Agents over worktrees; the When / When-NOT decision lists) stays in
+> (local-first: Managed Agents only on opt-in, then preferred over worktrees; the When / When-NOT decision lists) stays in
 > `rules/managed-agents.md`.
 
 Managed Agents are Anthropic-hosted autonomous agents (beta header `managed-agents-2026-04-01`) that run on Anthropic infrastructure rather than the local machine. They enable parallel work without the filesystem isolation complexity of git worktrees.

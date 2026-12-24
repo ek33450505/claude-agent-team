@@ -27,6 +27,11 @@ The `make ci-local` target (also: `cast ci-local`) runs `hook-contract-validatio
 cast status   # health check after install
 ```
 
+## Working rules
+
+- Once the user approves a plan, run its units end to end, through to merge on green checks. Stop and ask before: deleting anything (branches too), changing `rules-core/` text, `sudo` or `!` steps, a security redesign, or a scope change. Publishing a release needs its own OK.
+- In this repo, log every review finding in the plan and fix it in the current unit, Lows included. For review findings, in this repo only, this overrides "surface, do not fix" in the working conventions.
+
 ## Non-obvious
 
 - `agents/core/` holds the 27 canonical agent definitions — edit there, then reinstall.

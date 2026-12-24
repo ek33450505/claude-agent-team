@@ -81,5 +81,5 @@ Never use `CAST_SKIP_PLUGIN_DRIFT` for this. A staged-generator exception was co
 
 - **Auto mode:** `defaultMode: "auto"` is set but has a session-start bug — use `--permission-mode auto` until upstream fixes it.
 - **Routines:** Prefer `/schedule` over local cron for scheduled CAST jobs.
-- **Forked subagents:** Use `scripts/cast-managed-agent.sh <agent> <prompt> --fork` to spawn agents on Anthropic infrastructure with `CLAUDE_CODE_FORK_SUBAGENT=1` set. This replaces worktree isolation for parallel work — Managed Agents isolate execution on cloud infrastructure, eliminating filesystem contention. Cannot spawn sub-subagents — no nested orchestration.
+- **Forked subagents:** Use `scripts/cast-managed-agent.sh <agent> <prompt> --fork` to spawn agents on Anthropic infrastructure with `CLAUDE_CODE_FORK_SUBAGENT=1` set. Opt-in only (see `rules/managed-agents.md`); once opted in, use it instead of worktrees for parallel work — Managed Agents isolate execution on cloud infrastructure, eliminating filesystem contention. Cannot spawn sub-subagents — no nested orchestration.
 - **Task Budgets:** Opus 4.7 API beta only — no Claude Code surface yet; revisit when GA.
