@@ -638,6 +638,8 @@ rm -f "$CLAUDE_DIR/commands/laconic.md" "$CLAUDE_DIR/commands/merge.md" "$CLAUDE
 rm -rf "$CLAUDE_DIR/skills/careful-mode" "$CLAUDE_DIR/skills/freeze-mode" "$CLAUDE_DIR/skills/wizard" "$CLAUDE_DIR/skills/ship"
 # Remove the row-total recost tool retired in v10.10.0; cast-rebuild-agent-cost.py replaces it
 rm -f "$CLAUDE_DIR/scripts/cast-recost-agent-runs.py"
+# Remove the auto-rule memory writer, retired v10.13.0
+rm -f "$CLAUDE_DIR/scripts/cast-memory-escalation.sh"
 # v7.5 Phase 7: removed dead reference skills
 rm -rf "$CLAUDE_DIR/skills/compact-discipline" "$CLAUDE_DIR/skills/thinking-budget"
 # Remove config retired in v7.5 Phase 6b (config-rot sweep, #152)

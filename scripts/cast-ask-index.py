@@ -242,6 +242,11 @@ def _derive_file_title(path: str, title_strategy: str) -> str:
 #   kind          — kind tag stored in record_fts
 #   root_resolver — callable() -> str (raises ValueError on bad config)
 #   glob_pattern  — glob relative to the root (non-recursive by convention)
+#   extra_glob_patterns — optional; further root-relative globs for the same kind
+#   track_moves   — optional flag for kinds whose files are moved with their mtime kept:
+#                   a file older than the high-water mark is still indexed when its path
+#                   has no record_fts_ref row, and rows of a path that is gone from disk
+#                   are removed once an indexed file holds exactly the same text
 #   ts_strategy   — 'stem_date' or 'mtime'
 #   title_strategy— 'stem' or 'project_stem'
 #   parse         — callable(path: str) -> str body extractor
@@ -268,6 +273,9 @@ FILE_SOURCES: List[Dict[str, Any]] = [
         'kind': 'distillate',
         'root_resolver': _get_resume_prompts_dir,
         'glob_pattern': '*.md',         # flat dir — stems like 2026-07-06-foo-auto; NOT recursive
+        # Handoffs are moved to archive/YYYY-MM/; the artifact folders beside them stay out.
+        'extra_glob_patterns': ['archive/*/*.md'],
+        'track_moves': True,
         'ts_strategy': 'mtime',         # stems are '<date>-<repo>-auto', not plain dates; mtime is correct
         'title_strategy': 'stem',
         'parse': _parse_journal_body,   # generic verbatim md reader — reuse, do not duplicate
@@ -581,16 +589,115 @@ def _chunk(text: str, size: int) -> List[str]:
     return [text[i:i + size] for i in range(0, len(text), size)]
 
 
+def _indexed_paths(kind: str) -> set:
+    """Return the file paths that have at least one record_fts_ref row ('<path>#<int>')."""
+    with contextlib.closing(cast_db._connect()) as conn, conn:
+        _ensure_map_table(conn)
+        rows = conn.execute("SELECT ref_id FROM record_fts_ref WHERE kind = ?", (kind,)).fetchall()
+    return {r[0].rsplit('#', 1)[0] for r in rows}
+
+
+def _path_chunks(conn: sqlite3.Connection, kind: str, path: str) -> List[tuple]:
+    """Return [(ref_id, body)] of exactly this path's chunk rows, in numeric chunk order."""
+    rows = conn.execute(
+        "SELECT r.ref_id, f.body FROM record_fts_ref r JOIN record_fts f ON f.rowid = r.fts_rowid "
+        "WHERE r.kind = ? AND r.ref_id >= ? AND r.ref_id < ?",
+        (kind, path + '#', path + '#\U0010ffff'),
+    ).fetchall()
+    # The range also covers a file literally named "<path>#..."; keep this path's rows only.
+    own = [(r[0], r[1]) for r in rows if r[0].rsplit('#', 1)[0] == path]
+    return sorted(own, key=lambda c: int(c[0].rsplit('#', 1)[1]))
+
+
+def _path_text(conn: sqlite3.Connection, kind: str, path: str) -> str:
+    return ''.join(body for _, body in _path_chunks(conn, kind, path))
+
+
+def _purge_path(conn: sqlite3.Connection, kind: str, path: str) -> List[str]:
+    """Delete exactly this path's chunk rows (by exact ref_id); return the ref_ids."""
+    _ensure_map_table(conn)
+    ref_ids = [ref_id for ref_id, _ in _path_chunks(conn, kind, path)]
+    for ref_id in ref_ids:
+        _purge_range(conn, kind, ref_id, ref_id + '\x00')  # [ref_id, ref_id+NUL) = one ref_id
+    return ref_ids
+
+
+def _is_gone(path: str) -> bool:
+    """True only when the OS says the path does not exist; any other error means 'keep'."""
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError):
+        return False
+    return False
+
+
+def _drop_moved_paths(kind: str, disk_paths: List[str], parse: Callable[[str], str]) -> None:
+    """Remove rows of indexed paths that are gone from disk AND whose text survives elsewhere.
+
+    A path's rows are removed only when their joined text equals both the parsed text and the
+    indexed text of a file that is on disk now. Every doubt (no equal file, unreadable file,
+    database error) keeps the rows: they may be the only copy.
+    """
+    indexed = _indexed_paths(kind)
+    gone = sorted(p for p in indexed if _is_gone(p))
+    if not gone:
+        return
+    moved = 0
+    with contextlib.closing(cast_db._connect()) as conn:
+        by_text: Dict[str, List[str]] = {}
+        for path in disk_paths:
+            if path in indexed:
+                try:
+                    by_text.setdefault(_path_text(conn, kind, path), []).append(path)
+                except Exception as exc:
+                    print(f"ERROR reading rows of {path} (kind={kind}): {exc}", file=sys.stderr)
+        has_embed = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'record_embed'"
+        ).fetchone() is not None
+        conn.commit()
+
+        for old in gone:
+            try:
+                with conn:  # commits on success, rolls back on any error
+                    # IMMEDIATE: no other writer can change either side between compare and delete.
+                    conn.execute("BEGIN IMMEDIATE")
+                    text = _path_text(conn, kind, old)
+                    if not text:
+                        continue
+                    for new in by_text.get(text, []):
+                        try:
+                            same = parse(new) == text and _path_text(conn, kind, new) == text
+                        except Exception as exc:
+                            print(f"ERROR comparing {new} (kind={kind}): {exc}", file=sys.stderr)
+                            continue
+                        if same:
+                            break
+                    else:
+                        continue
+                    for ref_id in _purge_path(conn, kind, old):
+                        if has_embed:
+                            conn.execute("DELETE FROM record_embed WHERE kind = ? AND ref_id = ?",
+                                         (kind, ref_id))
+                moved += 1
+            except Exception as exc:
+                print(f"ERROR removing moved path {old} (kind={kind}): {exc}", file=sys.stderr)
+
+    print(f"{kind}: {moved} moved paths replaced, {len(gone) - moved} missing paths kept")
+
+
 def _index_file_source(src: Dict[str, Any], rebuild: bool) -> int:
     """Index one file-based source; return count of chunk-rows inserted.
 
     Mirrors _index_source's contract:
     - Uses _get_high_water / _upsert_row for consistency.
-    - Skips files whose ts < high_water on incremental runs (tie-safe: indexes ts >= hw).
+    - Skips files whose ts < high_water on incremental runs (tie-safe: indexes ts >= hw);
+      a track_moves source still indexes such a file when its path has no rows yet.
     - Chunks large files at MAX_FILE_BODY chars per chunk so full content is searchable.
       ref_id per chunk = "<path>#<i>"; all chunks share the file's ts.
-    - Before inserting, deletes ALL existing chunks for the file via a range predicate
-      over ref_id (`<path>#<int>`) so a shrunk/modified file leaves no orphaned high-index chunks.
+    - Before inserting, deletes ALL existing chunks of the file (exact `<path>#<int>` ref_ids)
+      so a shrunk/modified file leaves no orphaned high-index chunks.
     - Per-file try/except: one corrupt file does not abort the whole source.
     """
     kind: str = src['kind']
@@ -603,10 +710,14 @@ def _index_file_source(src: Dict[str, Any], rebuild: bool) -> int:
     root = root_resolver()  # raises ValueError on bad config — caught by caller
     pattern = os.path.join(root, glob_pattern)
     paths = sorted(glob.glob(pattern))
+    for extra in src.get('extra_glob_patterns', []):
+        paths += sorted(glob.glob(os.path.join(glob.escape(root), extra)))
+    track_moves = bool(src.get('track_moves'))
 
     high_water: Optional[str] = None
     if not rebuild:
         high_water = _get_high_water(kind)
+    known = _indexed_paths(kind) if track_moves and high_water else set()
 
     count = 0
     for path in paths:
@@ -614,7 +725,7 @@ def _index_file_source(src: Dict[str, Any], rebuild: bool) -> int:
             ts = _derive_file_ts(path, ts_strategy)
 
             # Incremental skip: index ts >= high_water (tie-safe, same convention as SQL path)
-            if high_water and ts < high_water:
+            if high_water and ts < high_water and (not track_moves or path in known):
                 continue
 
             title = _derive_file_title(path, title_strategy)
@@ -628,13 +739,14 @@ def _index_file_source(src: Dict[str, Any], rebuild: bool) -> int:
 
             # Delete ALL existing chunks for this file before re-inserting so a
             # shrunk/modified file leaves no orphaned high-index chunks.
-            # Range predicate (not GLOB/LIKE) so filesystem paths containing SQLite glob
-            # metacharacters (* ? [) can never over- or under-delete other files' chunks.
-            # All chunk ref_ids are "<path>#<int>"; '#'..'#\U0010ffff' bounds every suffix.
+            # Only this path's own ref_ids are deleted: a "<path>#..." range would also take
+            # the rows of a different file named "<path>#<something>", which may be their only copy.
             # Purge + re-insert share ONE transaction (and resolve rowids via record_fts_ref,
             # not a record_fts scan): a crash can never leave a file half-purged or the map drifted.
             with contextlib.closing(cast_db._connect()) as conn, conn:
-                _purge_range(conn, kind, path + '#', path + '#\U0010ffff')
+                _ensure_map_table(conn)
+                conn.execute("BEGIN IMMEDIATE")  # the chunk list cannot change before the delete
+                _purge_path(conn, kind, path)
                 for i, chunk_body in enumerate(chunks):
                     if not chunk_body.strip():
                         continue
@@ -647,6 +759,12 @@ def _index_file_source(src: Dict[str, Any], rebuild: bool) -> int:
         except Exception as exc:
             print(f"ERROR indexing file {path} (kind={kind}): {exc}", file=sys.stderr)
             # continue with remaining files — one bad file must not abort the source
+
+    if track_moves:
+        try:
+            _drop_moved_paths(kind, paths, parse)
+        except Exception as exc:
+            print(f"ERROR checking moved files (kind={kind}), rows kept: {exc}", file=sys.stderr)
 
     return count
 

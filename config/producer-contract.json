@@ -44,7 +44,7 @@
     },
     {
       "table": "agent_memories",
-      "writers": ["cast-memory-write.sh", "cast-memory-router.py:465", "cast-session-end.sh:435", "cast-memory-facts-write.py"],
+      "writers": ["cast-memory-write.sh", "cast-memory-router.py:465", "cast-session-end.sh:428", "cast-memory-facts-write.py"],
       "cadence": "per_event",
       "status": "live"
     },
@@ -203,7 +203,7 @@
     },
     {
       "table": "record_embed",
-      "writers": ["cast-ask-index.py:733 (--embed)"],
+      "writers": ["cast-ask-index.py:851 (--embed)"],
       "cadence": "daily",
       "status": "live",
       "notes": "live from 2026-07-03 (maintenance step)"
