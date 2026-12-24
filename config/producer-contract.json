@@ -74,7 +74,7 @@
     },
     {
       "table": "file_writes",
-      "writers": ["cast-post-tool.py:755"],
+      "writers": ["cast-post-tool.py:741"],
       "cadence": "per_tool_call",
       "status": "live",
       "notes": "run_id attributable from 2026-07-03"

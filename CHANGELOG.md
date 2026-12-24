@@ -18,6 +18,8 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
   `cast-task-completed-hook.sh`. `teammate_runs` and `swarm_sessions` get no new rows. No table or row was dropped.
 - 27 Neon tool names from the ask list. Wildcards in the same list already cover each one, so the prompts stay the same.
 - **The automatic "auto-rule" memories.** `cast-memory-escalation.sh` counted words in code reviews at session end; its notes were never retrieved.
+- Two dead settings: the `CAST_ORCHESTRATE_ACTIVE` switch in the post-tool hook, which nothing set, and
+  `CLAUDE_CODE_SCRIPT_CAPS=100`, which limited nothing. The config-change guard still flags a project that sets the latter.
 
 ## [10.12.0] — 2026-12-24
 

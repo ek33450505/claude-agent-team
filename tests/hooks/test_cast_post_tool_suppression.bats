@@ -38,23 +38,6 @@ print(json.dumps({
 " "$file_path" "$content"
 }
 
-make_security_script_payload() {
-  # Edit a scripts/ .sh file with enough lines to trigger security chain (SIZE_THRESHOLD=5)
-  local content
-  content="$(printf 'line%d\n' $(seq 1 10))"
-  python3 -c "
-import json, sys
-print(json.dumps({
-    'tool_name': 'Edit',
-    'tool_input': {
-        'file_path': '$REPO_DIR/scripts/cast-events.sh',
-        'new_string': sys.argv[1],
-    },
-    'tool_response': {},
-}))
-" "$content"
-}
-
 make_bash_git_commit_payload() {
   python3 -c "
 import json
@@ -92,7 +75,6 @@ con.commit(); con.close()
 PYEOF
 
   unset CLAUDE_SUBPROCESS
-  unset CAST_ORCHESTRATE_ACTIVE
   unset CLAUDE_PROJECT_DIR
 }
 
@@ -102,22 +84,7 @@ teardown() {
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
 
-# 1. CAST_ORCHESTRATE_ACTIVE=1 + code file edit → CAST-CHAIN suppressed
-@test "suppression: CAST_ORCHESTRATE_ACTIVE=1 suppresses CAST-CHAIN on code file edit" {
-  CAST_ORCHESTRATE_ACTIVE=1 run python3 "$HOOK" <<< "$(make_edit_payload '/tmp/foo.js' 'x = 1;')"
-  assert_success
-  refute_output --partial "CAST-CHAIN"
-  refute_output --partial "CAST-REVIEW"
-}
-
-# 2. CAST_ORCHESTRATE_ACTIVE=1 + security-relevant scripts/ .sh edit → security chain still fires
-@test "suppression: CAST_ORCHESTRATE_ACTIVE=1 does NOT suppress security chain for scripts/ .sh edit" {
-  CAST_ORCHESTRATE_ACTIVE=1 run python3 "$HOOK" <<< "$(make_security_script_payload)"
-  assert_success
-  assert_output --partial "CAST-CHAIN: security"
-}
-
-# 3. No orchestrate env + .md file edit → CAST-REVIEW suppressed unconditionally
+# 1. .md file edit → CAST-REVIEW suppressed unconditionally
 @test "suppression: .md file edit suppresses CAST-REVIEW unconditionally" {
   run python3 "$HOOK" <<< "$(make_write_payload "${HOME}/.claude/plans/test.md" '# test plan')"
   assert_success
@@ -125,15 +92,15 @@ teardown() {
   refute_output --partial "CAST-CHAIN"
 }
 
-# 4. No orchestrate env + .py file edit → CAST-CHAIN fires (normal path for code files)
-@test "suppression: no orchestrate env + .py file edit → CAST-CHAIN fires" {
+# 2. .py file edit → CAST-CHAIN fires (normal path for code files)
+@test "suppression: .py file edit → CAST-CHAIN fires" {
   run python3 "$HOOK" <<< "$(make_edit_payload '/tmp/foo.py' 'x = 1')"
   assert_success
   # .py is a code file → emits CAST-CHAIN (the mandatory code-review chain directive)
   assert_output --partial "CAST-CHAIN"
 }
 
-# 5. Bash 'git commit' with unstaged files → unstaged_warnings row + warning
+# 3. Bash 'git commit' with unstaged files → unstaged_warnings row + warning
 @test "suppression: git commit with unstaged files in working tree → unstaged_warnings row" {
   local git_repo
   git_repo="$(mktemp -d)"

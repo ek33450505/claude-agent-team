@@ -99,7 +99,6 @@ Never use `CAST_SKIP_PLUGIN_DRIFT` for this. A staged-generator exception was co
 
 - Every CAST agent has a `maxTurns` frontmatter cap, enforced by Claude Code (`grep '^maxTurns' agents/core/*.md`; for example bash-specialist 30, frontend-writer and backend-writer 80). An agent that hits it returns the output it has, marked partial, with a hint to continue it via SendMessage. Its notification says "stopped at its N-turn limit". There is no Status/Handoff block, and its `agent_runs` row stays `running` with no response (probed 2026-12-23, Claude Code 2.1.356).
 - The cap is a runaway-loop guard. For large migrations or multi-file sweeps, split into smaller dispatches.
-- `CLAUDE_CODE_SCRIPT_CAPS=100` (`managed-settings.d/00-env.json`) does not stop runaway agent loops: the variable takes a JSON object of per-script call limits and applies only with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` set. Rely on `maxTurns`.
 
 ## When an Agent Goes Quiet: Detail
 
