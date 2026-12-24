@@ -63,6 +63,16 @@ log "Pruned $pruned event files (>30d)"
 pruned=$(find "${CAST_DIR}/agent-status/" -name "*.json" -mtime +0 -delete -print 2>/dev/null | wc -l | tr -d ' ')
 log "Pruned $pruned status files (>24h)"
 
+# 3b. Per-session state of sessions that never fired SessionEnd (>7d). -type f skips symlinked
+#     entries; a symlinked or foreign-owned state dir is left alone.
+#     A session still open after 7 days restarts its uptime clock and its BLOCKED escalation count.
+state_dir="${CAST_DIR}/cast-state"
+if [[ -d "$state_dir" && ! -L "$state_dir" && -O "$state_dir" ]]; then
+  pruned=$(find "$state_dir" -maxdepth 1 -type f \( -name "cast-blocked-*.count" -o -name "cast-session-start-*.epoch" \) \
+    -mtime +7 -delete -print 2>/dev/null | wc -l | tr -d ' ')
+  log "Pruned $pruned session state files (>7d)"
+fi
+
 # 4. (removed 2026-10-04) git worktree prune follows symlinked .git/worktrees entries and empties the target; cleanup is the groomer's job.
 
 # 5. sessions.total_cost_usd dropped in migration 022 (wave-3); backfill removed

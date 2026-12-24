@@ -129,7 +129,7 @@ def record_ack(variable: str, value: str = None, script: str = None) -> bool:
         repo_root = _git('rev-parse', '--show-toplevel')
         repo = os.path.basename(repo_root) if repo_root else None
         session_id = (
-            os.environ.get('CLAUDE_SESSION_ID')
+            os.environ.get('CLAUDE_CODE_SESSION_ID')
             or os.environ.get('CAST_SESSION_ID')
             or None
         )

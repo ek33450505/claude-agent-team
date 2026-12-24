@@ -134,7 +134,7 @@ def _payload_session_id(data):
     """The payload's session_id for the RECORD-ONLY writers (egress record, dispatch_decisions).
 
     A non-str value (int/list/dict) or an empty one is MISSING: fall back to
-    CLAUDE_SESSION_ID, then "unknown". Before this, a truthy non-str flowed on as-is: a
+    CLAUDE_CODE_SESSION_ID, then "unknown". Before this, a truthy non-str flowed on as-is: a
     list/dict made the dispatch_decisions INSERT raise (row silently dropped) and was
     handed to the egress sentinel as a non-str. Both writers stay fail-open (record-only,
     never blocking); the value just has to be a str so the record still lands.
@@ -142,12 +142,12 @@ def _payload_session_id(data):
     sid = data.get("session_id")
     if isinstance(sid, str) and sid:
         return sid
-    return os.environ.get("CLAUDE_SESSION_ID", "unknown")
+    return os.environ.get("CLAUDE_CODE_SESSION_ID", "unknown")
 
 
 def _dedupe_session_id(*candidates):
     """First candidate that is a usable dedupe key, else None. The payload
-    session_id is passed before the CLAUDE_SESSION_ID env fallback."""
+    session_id is passed before the CLAUDE_CODE_SESSION_ID env fallback."""
     for c in candidates:
         if isinstance(c, str) and c != _UNKNOWN_SESSION and _SESSION_ID_RE.fullmatch(c):
             return c
@@ -178,7 +178,7 @@ def _record_guard_failure(mod_name: str, err_msg: str, session_id=None) -> None:
     guessable location is steerable (a symlinked parent, an object planted at the
     marker path) and, written before the DB row, silently dropped later records
     whenever the DB write failed. The DB is the record, so it is also the dedupe.
-    `session_id` is the PreToolUse payload's (preferred), then CLAUDE_SESSION_ID;
+    `session_id` is the PreToolUse payload's (preferred), then CLAUDE_CODE_SESSION_ID;
     with neither usable the failure is recorded every time (stored as "unknown",
     no dedupe -- an id shared across sessions must not suppress anyone's record).
     Not atomic across concurrent hook processes: two racing calls may both write
@@ -186,7 +186,7 @@ def _record_guard_failure(mod_name: str, err_msg: str, session_id=None) -> None:
     the hook.
     """
     try:
-        sid = _dedupe_session_id(session_id, os.environ.get("CLAUDE_SESSION_ID"))
+        sid = _dedupe_session_id(session_id, os.environ.get("CLAUDE_CODE_SESSION_ID"))
         hook_name = f"cast-pretool-dispatch/{mod_name}"
         # Import cast_db lazily — only on failure path; keeps the hot path free of
         # an extra module load on every call.
@@ -867,7 +867,7 @@ def _write_edit_gate_error(git_guard, tool, tool_input, session_id, exc):
             git_guard._audit_policy_override(
                 "policy-internal-error",
                 path if isinstance(path, str) else "<unresolved file_path>",
-                session_id if session_id else os.environ.get("CLAUDE_SESSION_ID", "default"),
+                session_id if session_id else os.environ.get("CLAUDE_CODE_SESSION_ID", "default"),
             )
         except Exception:
             pass

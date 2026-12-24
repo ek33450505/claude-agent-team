@@ -79,7 +79,7 @@ with open(log_path, "a") as f:
 PYEOF
   touch "$HOME/.claude/routing-log.jsonl"
   unset CLAUDE_SUBPROCESS
-  unset CLAUDE_SESSION_ID
+  unset CLAUDE_CODE_SESSION_ID
   unset CLAUDE_PROJECT_DIR
 }
 
@@ -606,7 +606,7 @@ prov_audit() {
 @test "provenance: session_id is the payload's, never the CAST_SESSION_ID env fallback" {
   prov_init
   prov_commit
-  run env CAST_SESSION_ID=env-sid CLAUDE_SESSION_ID=env-sid2 python3 "$POST_TOOL_PY" \
+  run env CAST_SESSION_ID=env-sid CLAUDE_CODE_SESSION_ID=env-sid2 python3 "$POST_TOOL_PY" \
     <<< "$(prov_payload 'CAST_COMMIT_AGENT=1 git commit -m x' "$PROV_REPO" payload-sid)"
   assert_success
   run sqlite3 "$CAST_DB_PATH" "SELECT session_id FROM commit_provenance;"

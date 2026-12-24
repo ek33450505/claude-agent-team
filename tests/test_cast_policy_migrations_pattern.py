@@ -100,7 +100,7 @@ class TestPolicyEvaluateTiming(unittest.TestCase):
         os.makedirs(os.path.join(self.home, '.claude', 'config'))
         shutil.copy(str(_POLICIES), os.path.join(self.home, '.claude', 'config', 'policies.json'))
         env = {k: v for k, v in os.environ.items()
-               if k not in ('CAST_POLICY_OVERRIDE', 'CLAUDE_SUBPROCESS', 'CLAUDE_SESSION_ID')}
+               if k not in ('CAST_POLICY_OVERRIDE', 'CLAUDE_SUBPROCESS', 'CLAUDE_CODE_SESSION_ID')}
         env['HOME'] = self.home
         patcher = mock.patch.dict(os.environ, env, clear=True)
         patcher.start()

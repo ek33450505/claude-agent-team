@@ -37,10 +37,10 @@ CAST_SCRIPTS_DIR="${HOME}/.claude/scripts"
 source "${CAST_SCRIPTS_DIR}/cast-sqlite-lib.sh" 2>/dev/null || source "$(dirname "$0")/cast-sqlite-lib.sh" 2>/dev/null || true
 
 # === SESSION_ID RESOLUTION ===
-# Priority: (1) stdin JSON session_id, (2) CAST_SESSION_ID env (set by start-hook via CLAUDE_ENV_FILE),
-# (3) CLAUDE_SESSION_ID env, (4) literal 'default'.
-# This mirrors cast-session-start-hook.sh which reads session_id from stdin JSON and
-# exports CAST_SESSION_ID — using CLAUDE_SESSION_ID alone missed all workflow-dispatched sessions.
+# Priority: (1) stdin JSON session_id, (2) CAST_SESSION_ID env, (3) literal 'default'.
+# A CAST wrapper exports CAST_SESSION_ID on purpose; cast-session-start-hook.sh also writes it,
+# unexported, to the env file. Claude Code's CLAUDE_CODE_SESSION_ID is deliberately not read
+# here (see the resolution below).
 # Read stdin non-blocking: prevent cat from hanging on TTY or open pipes with no data.
 # On macOS native, BATS test processes inherit the terminal (TTY) as stdin — cat blocks.
 # In CI/Docker, stdin is /dev/null or a closed pipe — cat returns immediately.
@@ -91,8 +91,8 @@ if [[ -n "${_STDIN_SESSION_ID:-}" ]]; then
   SESSION_ID="${_STDIN_SESSION_ID}"
 elif [[ -n "${CAST_SESSION_ID:-}" ]]; then
   SESSION_ID="${CAST_SESSION_ID}"
-elif [[ -n "${CLAUDE_SESSION_ID:-}" ]]; then
-  SESSION_ID="${CLAUDE_SESSION_ID}"
+# No CLAUDE_CODE_SESSION_ID tier: hooks get the id on stdin, and a manual run from a live
+# session's own Bash would otherwise end that session's row and delete its state files.
 else
   SESSION_ID="default"
 fi

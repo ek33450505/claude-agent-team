@@ -709,7 +709,7 @@ def run() -> None:
     results, counts, db_ok, root = ev["results"], ev["counts"], ev["db_ok"], ev["root"]
     would_block = ev["would_block"]  # fail-closed: forced to 1 on any evaluate() error
 
-    sid = os.environ.get("CLAUDE_SESSION_ID") or os.environ.get("CAST_SESSION_ID") or None
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CAST_SESSION_ID") or None
     row_ok = write_row(db_path, {
         "session_id": sid, "repo_root": root, "would_block": would_block,
         "n_staged": len(results), "n_approved": counts["approved"],

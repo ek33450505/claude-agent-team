@@ -67,7 +67,7 @@ setup() {
   unset CLAUDE_SUBPROCESS
   unset CAST_DB_PATH
   unset CAST_INPUT
-  unset CLAUDE_SESSION_ID
+  unset CLAUDE_CODE_SESSION_ID
 }
 
 teardown() {

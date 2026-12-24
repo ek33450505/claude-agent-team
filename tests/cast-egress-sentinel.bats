@@ -42,7 +42,7 @@ setup() {
   cp "$REPO_DIR/config/egress-policy.json" "$HOME/.claude/config/egress-policy.json"
   export EGRESS_LOG="$HOME/.claude/logs/egress.jsonl"
   # CLAUDE_DIR redirects the ledger AND the policy-notice marker dir out of the temp HOME.
-  unset CLAUDE_SESSION_ID CAST_REPO_CLASS CLAUDE_DIR
+  unset CLAUDE_CODE_SESSION_ID CAST_REPO_CLASS CLAUDE_DIR
 }
 
 teardown() {

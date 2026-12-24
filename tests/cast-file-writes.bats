@@ -23,7 +23,7 @@ setup() {
   unset CLAUDE_SUBPROCESS
   unset CAST_AGENT_NAME
   unset CAST_AGENT_RUN_ID
-  unset CLAUDE_SESSION_ID
+  unset CLAUDE_CODE_SESSION_ID
 }
 
 teardown() {

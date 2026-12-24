@@ -30,7 +30,7 @@ set -euo pipefail
 
 CAST_STATUS_DIR="${CAST_STATUS_DIR:-${HOME}/.claude/agent-status}"
 # The session id reaches file names: strict token only (else "default"), capped at 64.
-SESSION_ID="${CLAUDE_SESSION_ID:-default}"
+SESSION_ID="${CLAUDE_CODE_SESSION_ID:-default}"
 case "$SESSION_ID" in '' | *[!A-Za-z0-9_-]*) SESSION_ID="default" ;; esac
 SESSION_ID="${SESSION_ID:0:64}"
 # Per-session state (BLOCKED counter, session-start epoch) lives in a 0700 dir we own under
@@ -199,7 +199,7 @@ chain_dispatched = d.get('chain_dispatched') or []
 import datetime as _dt
 _log_entry = json.dumps({
     'timestamp': _dt.datetime.now(_dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-    'session_id': os.environ.get('CLAUDE_SESSION_ID', ''),
+    'session_id': os.environ.get('CLAUDE_CODE_SESSION_ID', ''),
     'action': 'agent_complete',
     'matched_route': agent,
     'status': status,

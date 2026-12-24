@@ -179,3 +179,39 @@ teardown() {
   GATE_COUNT=$(sqlite3 "$CAST_DB_PATH" "SELECT count(*) FROM quality_gates WHERE agent_name='cast-no-fake-success-guard' AND status_line='WARN';" 2>/dev/null || echo "0")
   [ "$GATE_COUNT" -eq 1 ]
 }
+
+# ---------------------------------------------------------------------------
+# quality_gates.session_id: payload, then CAST_SESSION_ID (a wrapper's), then
+# CLAUDE_CODE_SESSION_ID, then 'unknown'. HOME is a temp dir for these runs.
+# ---------------------------------------------------------------------------
+
+# $1 = session_id JSON value or "" to omit it; remaining args = env assignments.
+_recorded_session() {
+  local sid_field="" home="$BATS_TEST_TMPDIR/home"
+  [ -z "$1" ] || sid_field="\"session_id\":$1,"
+  shift
+  mkdir -p "$home"
+  sqlite3 "$CAST_DB_PATH" "DELETE FROM quality_gates;"
+  env -u CAST_SESSION_ID -u CLAUDE_CODE_SESSION_ID HOME="$home" "$@" bash "$GUARD" >/dev/null <<< \
+    "{${sid_field}\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/tmp/h.py\",\"content\":\"try:\\n  f()\\nexcept:\\n  return mock_data\"}}"
+  sqlite3 "$CAST_DB_PATH" "SELECT session_id FROM quality_gates;"
+}
+
+@test "session id: the payload wins over both env vars" {
+  run _recorded_session '"pay"' CAST_SESSION_ID=wrap CLAUDE_CODE_SESSION_ID=code
+  assert_output "pay"
+}
+
+@test "session id: CAST_SESSION_ID next when the payload has none or a non-string" {
+  run _recorded_session "" CAST_SESSION_ID=wrap CLAUDE_CODE_SESSION_ID=code
+  assert_output "wrap"
+  run _recorded_session '5' CAST_SESSION_ID=wrap CLAUDE_CODE_SESSION_ID=code
+  assert_output "wrap"
+}
+
+@test "session id: CLAUDE_CODE_SESSION_ID, then 'unknown'" {
+  run _recorded_session "" CLAUDE_CODE_SESSION_ID=code
+  assert_output "code"
+  run _recorded_session '""'
+  assert_output "unknown"
+}

@@ -15,6 +15,8 @@ DB_INIT="$REPO_DIR/scripts/cast-db-init.sh"
 setup() {
   load 'helpers/setup'
   setup_temp_home
+  # A live Claude session exports both; each test sets the one it needs.
+  unset CLAUDE_CODE_SESSION_ID CAST_SESSION_ID
   mkdir -p "$HOME/.claude"
 
   export TEST_DB="$HOME/.claude/test-provenance-$$.db"
@@ -127,7 +129,7 @@ teardown() {
 @test "cast-commit-provenance: record stores correct columns" {
   local sha="cc001234abcdef"  # valid hex, 14 chars
 
-  run env CAST_DB_PATH="$TEST_DB" CLAUDE_SESSION_ID="testsession42" python3 "$SCRIPT" record "$sha"
+  run env CAST_DB_PATH="$TEST_DB" CLAUDE_CODE_SESSION_ID="testsession42" python3 "$SCRIPT" record "$sha"
   assert_success
 
   run sqlite3 "$TEST_DB" "SELECT session_id, agent FROM commit_provenance WHERE sha='$sha';"
@@ -154,12 +156,12 @@ teardown() {
 # Session-id resolution (E4/E5 — D5 hardening)
 # ---------------------------------------------------------------------------
 
-@test "cast-commit-provenance: CAST_SESSION_ID beats CLAUDE_SESSION_ID (tier-1 wins)" {
+@test "cast-commit-provenance: CAST_SESSION_ID beats CLAUDE_CODE_SESSION_ID (tier-1 wins)" {
   local sha="aa001234abcdef"  # valid hex, 14 chars
 
   run env CAST_DB_PATH="$TEST_DB" \
       CAST_SESSION_ID="cast-sess-xyz" \
-      CLAUDE_SESSION_ID="claude-sess-abc" \
+      CLAUDE_CODE_SESSION_ID="claude-sess-abc" \
       python3 "$SCRIPT" record "$sha"
   assert_success
 
@@ -185,7 +187,7 @@ conn.commit()
 conn.close()
 " "$TEST_DB" "$real_repo"
   # Run without either session env — DB tier should resolve to the unique active session.
-  run env -u CAST_SESSION_ID -u CLAUDE_SESSION_ID \
+  run env -u CAST_SESSION_ID -u CLAUDE_CODE_SESSION_ID \
       CAST_DB_PATH="$TEST_DB" \
       bash -c "cd '$repo' && python3 '$SCRIPT' record '$sha'"
   assert_success
@@ -214,7 +216,7 @@ conn.commit()
 conn.close()
 " "$TEST_DB" "$real_repo"
   # Run without either session env — DB tier should return '' (ambiguous), not the newest row.
-  run env -u CAST_SESSION_ID -u CLAUDE_SESSION_ID \
+  run env -u CAST_SESSION_ID -u CLAUDE_CODE_SESSION_ID \
       CAST_DB_PATH="$TEST_DB" \
       bash -c "cd '$repo' && python3 '$SCRIPT' record '$sha'"
   assert_success

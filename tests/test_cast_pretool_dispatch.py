@@ -1067,7 +1067,7 @@ class TestGuardFailureDedupe(_IsolatedHomeTestCase):
 
     Why: a marker file is steerable (a symlinked ~/.claude/run, an object planted at
     the marker path) and, written BEFORE the DB row, permanently lost later records
-    when the DB write failed or when CLAUDE_SESSION_ID was unset ("unknown" shared by
+    when the DB write failed or when CLAUDE_CODE_SESSION_ID was unset ("unknown" shared by
     every session). Now: an existence check on (hook_name, session_id) before the
     write; any doubt -> write the row. Runs against a REAL temp cast.db (CAST_DB_PATH
     under the isolated HOME); setUp also reproduces the sandbox that made
@@ -1082,7 +1082,7 @@ class TestGuardFailureDedupe(_IsolatedHomeTestCase):
         env_patch = mock.patch.dict(os.environ)
         env_patch.start()
         self.addCleanup(env_patch.stop)
-        for k in ('TMPDIR', 'TEMP', 'TMP', 'CLAUDE_SESSION_ID'):
+        for k in ('TMPDIR', 'TEMP', 'TMP', 'CLAUDE_CODE_SESSION_ID'):
             os.environ.pop(k, None)
         self._cwd = tempfile.mkdtemp(prefix='cast-dedupe-cwd-')
         self.addCleanup(shutil.rmtree, self._cwd, ignore_errors=True)
@@ -1157,7 +1157,7 @@ class TestGuardFailureDedupe(_IsolatedHomeTestCase):
             ('cast-pretool-dispatch/cast_git_guard', 'dedupe-session-2')]))
 
     def test_payload_session_id_wins_over_the_env_fallback(self):
-        os.environ['CLAUDE_SESSION_ID'] = 'env-session'
+        os.environ['CLAUDE_CODE_SESSION_ID'] = 'env-session'
         self._record(sid='payload-session')
         self._record(sid='payload-session-2')   # same env, new payload -> new row
         self._record(sid=None)                  # no payload id -> env fallback
@@ -1177,7 +1177,7 @@ class TestGuardFailureDedupe(_IsolatedHomeTestCase):
         self.assertEqual(self._guard_files(), [])
 
     def test_unset_env_session_does_not_suppress_other_sessions(self):
-        # The old marker keyed an unset CLAUDE_SESSION_ID as "unknown" for everyone.
+        # The old marker keyed an unset CLAUDE_CODE_SESSION_ID as "unknown" for everyone.
         self._record(sid=None)
         self._record(sid='real-session')
         self.assertEqual(sorted(r[1] for r in self._rows()), ['real-session', 'unknown'])
@@ -1234,7 +1234,7 @@ class TestGuardFailureDedupe(_IsolatedHomeTestCase):
     def test_e2e_real_script_dedupes_on_the_payload_session_id(self):
         # Real default path, nothing mocked: a copy of the dispatcher with a broken
         # sibling guard, HOME isolated, TMPDIR/TEMP/TMP unset, cwd = scratch dir. The
-        # env CLAUDE_SESSION_ID deliberately differs from the payload session_id.
+        # env CLAUDE_CODE_SESSION_ID deliberately differs from the payload session_id.
         session = 'dedupe-e2e-' + uuid.uuid4().hex[:12]
         scripts = os.path.join(self._tmpdir, 'scripts')
         os.mkdir(scripts)
@@ -1243,7 +1243,7 @@ class TestGuardFailureDedupe(_IsolatedHomeTestCase):
         with open(os.path.join(scripts, 'cast-git-guard.py'), 'w') as fh:
             fh.write('raise ImportError("intentional test failure")\n')
         env = dict(os.environ)
-        env.update(HOME=self._tmpdir, CLAUDE_SESSION_ID='env-session-ignored',
+        env.update(HOME=self._tmpdir, CLAUDE_CODE_SESSION_ID='env-session-ignored',
                    CAST_DB_PATH=self.db)
         for k in ('TMPDIR', 'TEMP', 'TMP', 'CLAUDE_SUBPROCESS'):
             env.pop(k, None)
@@ -1313,18 +1313,18 @@ class TestNonStrSessionIdRecordWriters(TestDispatchDecisionsNameCapture):
       * _record_dispatch: a list/dict made the INSERT raise -> swallowed -> the
         dispatch_decisions row was SILENTLY DROPPED (an int bound fine);
       * _run_egress: handed the non-str to the sentinel and into the egress ledger line.
-    Now a non-str/empty session_id is MISSING -> CLAUDE_SESSION_ID env -> "unknown", the
+    Now a non-str/empty session_id is MISSING -> CLAUDE_CODE_SESSION_ID env -> "unknown", the
     record still lands, and both writers stay fail-open (no exception, no block)."""
 
     BAD = (5, ['sess'], {'k': 'v'}, True)
 
     def setUp(self):
         super().setUp()
-        self._orig_sess = os.environ.pop('CLAUDE_SESSION_ID', None)
+        self._orig_sess = os.environ.pop('CLAUDE_CODE_SESSION_ID', None)
 
     def tearDown(self):
         if self._orig_sess is not None:
-            os.environ['CLAUDE_SESSION_ID'] = self._orig_sess
+            os.environ['CLAUDE_CODE_SESSION_ID'] = self._orig_sess
         super().tearDown()
 
     def _sessions(self):
@@ -1340,12 +1340,12 @@ class TestNonStrSessionIdRecordWriters(TestDispatchDecisionsNameCapture):
         for bad in self.BAD + ('', None):
             self.assertEqual(f({'session_id': bad}), 'unknown', bad)
         self.assertEqual(f({}), 'unknown')
-        os.environ['CLAUDE_SESSION_ID'] = 'env-sess'
+        os.environ['CLAUDE_CODE_SESSION_ID'] = 'env-sess'
         try:
             for bad in self.BAD:
                 self.assertEqual(f({'session_id': bad}), 'env-sess', bad)
         finally:
-            os.environ.pop('CLAUDE_SESSION_ID', None)
+            os.environ.pop('CLAUDE_CODE_SESSION_ID', None)
 
     def test_record_dispatch_still_records_a_row_for_a_non_str_session_id(self):
         self._make_db(with_dispatch_name=True)

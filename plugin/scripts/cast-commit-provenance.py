@@ -46,9 +46,9 @@ def _resolve_session_id(repo: str) -> str:
     """Resolve the current session ID using a three-tier fallback.
 
     Resolution order:
-    1. CAST_SESSION_ID env var (preferred — propagated by CAST dispatch wrappers)
-    2. CLAUDE_SESSION_ID env var (native Claude Code env var; not propagated into
-       Bash subprocesses spawned by the commit agent)
+    1. CAST_SESSION_ID env var (preferred: a CAST wrapper exported it on purpose)
+    2. CLAUDE_CODE_SESSION_ID env var (set by Claude Code in Bash, hook and stdio
+       MCP subprocesses; equals the hook payload's session_id)
     3. DB fallback: unique-active-or-refuse — attribute ONLY when exactly one
        'active' sessions row exists for this repo; on ambiguity (>1 active) return
        '' rather than guessing the newest sibling. The earlier "bounded same-user
@@ -60,7 +60,7 @@ def _resolve_session_id(repo: str) -> str:
        on recorded_at/repo only), so honesty here is enforcement-safe.
     4. Fail-open to '' on any exception (never block the commit).
     """
-    session_id = os.environ.get("CAST_SESSION_ID") or os.environ.get("CLAUDE_SESSION_ID", "")
+    session_id = os.environ.get("CAST_SESSION_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     if session_id:
         return session_id
     # DB fallback — reuses the same db_query connection the INSERT path uses

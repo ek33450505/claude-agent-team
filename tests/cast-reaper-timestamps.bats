@@ -148,7 +148,7 @@ teardown() {
 }
 
 @test "cast-session-end.sh no longer reaps stale agent_runs rows" {
-  export CLAUDE_SESSION_ID="reaper-consolidation-check"
+  export CAST_SESSION_ID="reaper-consolidation-check"
   run bash "$SESSION_END_SCRIPT" <<< ""
   assert_success
 

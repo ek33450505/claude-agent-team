@@ -55,7 +55,7 @@ class _TempHome(unittest.TestCase):
         env = dict(os.environ)
         env['HOME'] = self.home
         env['CAST_DB_PATH'] = os.path.join(self.home, 'nonexistent-cast.db')
-        for k in ('CAST_POLICY_OVERRIDE', 'CLAUDE_SUBPROCESS', 'CLAUDE_SESSION_ID', 'CLAUDE_DIR'):
+        for k in ('CAST_POLICY_OVERRIDE', 'CLAUDE_SUBPROCESS', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_DIR'):
             env.pop(k, None)
         return env
 
@@ -153,7 +153,7 @@ class TestWarnTextHardening(_TempHome):
         env = mock.patch.dict(os.environ, {'HOME': self.home})
         env.start()
         self.addCleanup(env.stop)
-        for k in ('CAST_POLICY_OVERRIDE', 'CLAUDE_SESSION_ID', 'CLAUDE_DIR'):
+        for k in ('CAST_POLICY_OVERRIDE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_DIR'):
             os.environ.pop(k, None)
 
     def _write_policies(self, warn_desc='d'):

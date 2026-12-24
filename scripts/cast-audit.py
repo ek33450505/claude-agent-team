@@ -25,7 +25,7 @@ Interface:
   stdin  — raw hook JSON (tool_name, tool_input, session_id, etc.)
   stdout — hook output JSON (hookSpecificOutput warning, block decision, or empty)
   stderr — silent (errors are logged to hook-errors.log, never raised)
-  env    — CLAUDE_SESSION_ID, CLAUDE_PROJECT_PATH, CLAUDE_PROJECT_DIR,
+  env    — CLAUDE_CODE_SESSION_ID, CLAUDE_PROJECT_PATH, CLAUDE_PROJECT_DIR,
            CAST_PII_ENFORCEMENT
   exit 0 — continue (pass-through)
   exit 2 — block (strict mode + PII detected in cloud-bound call; pre mode only)
@@ -648,7 +648,7 @@ def main() -> int:
         return 0
 
     timestamp = _now_iso()
-    session_id = data.get("session_id") or os.environ.get("CLAUDE_SESSION_ID") or "unknown"
+    session_id = data.get("session_id") or os.environ.get("CLAUDE_CODE_SESSION_ID") or "unknown"
     project = resolve_project()
 
     # Parse tool fields

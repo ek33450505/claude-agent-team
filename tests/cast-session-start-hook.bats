@@ -49,8 +49,8 @@ teardown() {
   export CLAUDE_ENV_FILE="$env_file"
   run bash "$HOOK_SH" <<< "$(make_payload "sess-abc" "/projects/foo")"
   assert_success
-  grep -q "CAST_SESSION_ID=sess-abc"        "$env_file"
-  grep -q "CAST_SESSION_CWD=/projects/foo"  "$env_file"
+  grep -q "^CAST_SESSION_ID='sess-abc'$"        "$env_file"
+  grep -q "^CAST_SESSION_CWD='/projects/foo'$"  "$env_file"
   [ ! -e "$HOME/.claude/cast/session-starts.jsonl" ]
 }
 
@@ -75,9 +75,9 @@ teardown() {
   export CLAUDE_ENV_FILE="$env_file"
   bash "$HOOK_SH" <<< "$(make_payload "sess-envtest" "/home/user/project")"
   [ -f "$env_file" ]
-  grep -q "CAST_SESSION_ID=sess-envtest"        "$env_file"
-  grep -q "CAST_SESSION_CWD=/home/user/project" "$env_file"
-  grep -q "CAST_SESSION_START_TS="              "$env_file"
+  grep -q "^CAST_SESSION_ID='sess-envtest'$"        "$env_file"
+  grep -q "^CAST_SESSION_CWD='/home/user/project'$" "$env_file"
+  grep -q "^CAST_SESSION_START_TS="              "$env_file"
 }
 
 # ---------------------------------------------------------------------------
@@ -163,4 +163,74 @@ teardown() {
   local count
   count=$(sqlite3 "$CAST_DB_PATH" "SELECT COUNT(*) FROM sessions;" | tr -d ' ')
   [[ "$count" -eq 0 ]]
+}
+
+# ---------------------------------------------------------------------------
+# 12. The env file is sourced by a shell: payload values must stay data
+# ---------------------------------------------------------------------------
+
+# $1 = the shell that sources the env file. Claude Code may use bash or zsh.
+_assert_hostile_values_stay_data() {
+  local shell="$1" env_file="$HOME/env-hostile.sh" marker="$HOME/marker"
+  local cwd="$HOME/a dir/\$(touch $marker)"$'\n'"it's x:=nosuchcmd /y/a:=nosuchcmd"
+  export CLAUDE_ENV_FILE="$env_file"
+  run bash "$HOOK_SH" <<< "$(make_payload "=nosuchcmd" "$cwd")"
+  assert_success
+
+  # Lines before the last: values in the sourcing shell. Last: what a child process inherits.
+  run env -u CAST_SESSION_ID -u CAST_SESSION_CWD "$shell" -c '
+    source "$1" || exit $?
+    printf "%s\n%s\n" "$CAST_SESSION_ID" "$CAST_SESSION_CWD"
+    bash -c '"'"'printf "child=%s" "${CAST_SESSION_ID-unset}"'"'"'
+  ' _ "$env_file"
+  assert_success
+  [ ! -e "$marker" ]
+  [ "$output" = "=nosuchcmd"$'\n'"$cwd"$'\n'"child=unset" ]
+}
+
+@test "hostile values → bash sources the env file: nothing runs, round-trips, not exported" {
+  _assert_hostile_values_stay_data /bin/bash
+}
+
+@test "hostile values → zsh sources the env file: nothing runs, round-trips, not exported" {
+  command -v zsh >/dev/null 2>&1 || skip "zsh binary not installed"
+  _assert_hostile_values_stay_data zsh
+}
+
+@test "lone surrogate in the payload → older CAST_SESSION_ID does not stay in force" {
+  local env_file="$HOME/env-surrogate.sh"
+  export CLAUDE_ENV_FILE="$env_file"
+  printf 'CAST_SESSION_ID=older\n' > "$env_file"
+  bash "$HOOK_SH" <<< '{"session_id":"new\ud800","cwd":"/tmp/\udcff"}'
+  run env -u CAST_SESSION_ID -u CAST_SESSION_CWD /bin/bash -c 'source "$1" || exit $?; printf "%s|%s" "$CAST_SESSION_ID" "$CAST_SESSION_CWD"' _ "$env_file"
+  assert_success
+  assert_output "new?|/tmp/?"
+}
+
+@test "NUL in the payload → stripped, env file still sources under /bin/bash" {
+  local env_file="$HOME/env-nul.sh"
+  export CLAUDE_ENV_FILE="$env_file"
+  bash "$HOOK_SH" <<< '{"session_id":"sess\u0000nul","cwd":"/tmp/a\u0000b"}'
+  [ "$(LC_ALL=C tr -dc '\000' < "$env_file" | wc -c | tr -d ' ')" -eq 0 ]
+  run env -u CAST_SESSION_ID -u CAST_SESSION_CWD /bin/bash -c 'source "$1" || exit $?; printf "%s|%s" "$CAST_SESSION_ID" "$CAST_SESSION_CWD"' _ "$env_file"
+  assert_success
+  assert_output "sessnul|/tmp/ab"
+}
+
+# ---------------------------------------------------------------------------
+# 13. No usable session_id → an EMPTY assignment: the file is appended to, so
+# omitting the line would leave an earlier session's id in force.
+# ---------------------------------------------------------------------------
+
+@test "no usable session_id → clears an older CAST_SESSION_ID so the fallback applies" {
+  local env_file="$HOME/env-noid.sh" payload
+  export CLAUDE_ENV_FILE="$env_file"
+  for payload in '{"cwd":"/tmp"}' '{"session_id":"","cwd":"/tmp"}' '{"session_id":null,"cwd":"/tmp"}' \
+                 '{"session_id":5,"cwd":"/tmp"}' '{"session_id":["x"],"cwd":"/tmp"}'; do
+    printf 'CAST_SESSION_ID=older\n' > "$env_file"
+    bash "$HOOK_SH" <<< "$payload"
+    run env -u CAST_SESSION_ID bash -c 'source "$1"; printf "%s" "${CAST_SESSION_ID:-fallback}"' _ "$env_file"
+    echo "payload=$payload got=$output"
+    [ "$output" = "fallback" ]
+  done
 }

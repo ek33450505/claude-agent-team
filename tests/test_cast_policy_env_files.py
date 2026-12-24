@@ -135,7 +135,7 @@ class _Base(unittest.TestCase):
         env = mock.patch.dict(os.environ, {'HOME': self.home})
         env.start()
         self.addCleanup(env.stop)
-        for k in ('CAST_POLICY_OVERRIDE', 'CLAUDE_SESSION_ID', 'CLAUDE_DIR'):
+        for k in ('CAST_POLICY_OVERRIDE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_DIR'):
             os.environ.pop(k, None)
 
     def record(self, agent_type, status='DONE', sess=SESS):

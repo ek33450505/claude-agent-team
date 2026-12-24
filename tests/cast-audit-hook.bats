@@ -38,7 +38,7 @@ setup() {
   setup_temp_home
   mkdir -p "$HOME/.claude/logs"
   export AUDIT_LOG="$HOME/.claude/logs/audit.jsonl"
-  unset CLAUDE_SESSION_ID
+  unset CLAUDE_CODE_SESSION_ID
   unset CLAUDE_PROJECT_PATH
   # cast-audit.py's _sanitize_error_text() (v10 2.6 Fix 1) loads cast-redact.py
   # from $HOME/.claude/scripts/ — make it reachable in the temp HOME so MCP

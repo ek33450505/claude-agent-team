@@ -121,7 +121,7 @@ setup() {
   cp "$REPO_DIR/config/egress-policy.json" "$HOME/.claude/config/egress-policy.json"
   export EGRESS_LOG="$HOME/.claude/logs/egress.jsonl"
   export NOTIFY_QUEUE="$HOME/.claude/cast/notify-queue.json"
-  unset CLAUDE_SUBPROCESS CLAUDE_SESSION_ID
+  unset CLAUDE_SUBPROCESS CLAUDE_CODE_SESSION_ID
 
   # PATH-shim notification binaries so this test never fires a real desktop
   # alert (HARD RULE) -- no-op stubs, same pattern as tests/cast-notify.bats.

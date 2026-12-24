@@ -90,7 +90,7 @@ Rotation: files rotate at 5MB → routing-log.jsonl.1, routing-log.jsonl.2
 | Field | Type | Values | Description |
 |---|---|---|---|
 | timestamp | ISO8601 string | UTC | When the routing event occurred |
-| session_id | string | UUID or "unknown" | From CLAUDE_SESSION_ID env var |
+| session_id | string | UUID or "unknown" | From CLAUDE_CODE_SESSION_ID env var |
 | prompt_preview | string | max 80 chars | First 80 chars of prompt — never full prompt |
 | action | string | "dispatched" \| "no_match" \| "config_error" \| "opus_escalation" | What the router did |
 | matched_route | string \| null | agent name | Which agent was selected |

@@ -940,7 +940,7 @@ def main() -> int:
 
     tool_name = data.get("tool_name", "") or ""
     tool_input = data.get("tool_input", {}) or {}
-    session_id = data.get("session_id") or os.environ.get("CLAUDE_SESSION_ID", "unknown")
+    session_id = data.get("session_id") or os.environ.get("CLAUDE_CODE_SESSION_ID", "unknown")
 
     verdict = evaluate(tool_name, tool_input, session_id)
     if verdict is not None:
