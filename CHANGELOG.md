@@ -4,6 +4,8 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+## [10.10.0] — 2026-12-23
+
 ### Changed
 - **The shipped default model is the `sonnet` alias** instead of the pinned `claude-sonnet-5`, which had fallen two
   releases behind. New Sonnet versions now arrive with Claude Code. To pin one, set `"model"` in a personal settings
