@@ -219,7 +219,11 @@ print('ok')
 # ---------------------------------------------------------------------------
 
 @test "ordinary prompt with a matching seeded memory → empty stdout, rc 0, one routing_events row" {
-  sqlite3 "$HOME/.claude/cast.db" <<'SQL'
+  # Seed through python3: the sqlite3 CLI on the macOS CI runner has no FTS5.
+  python3 - "$HOME/.claude/cast.db" <<'PY'
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.executescript("""
 CREATE TABLE agent_memories (id INTEGER PRIMARY KEY, agent TEXT, type TEXT, name TEXT, content TEXT,
   description TEXT, confidence REAL, last_validated_at TEXT);
 CREATE VIRTUAL TABLE record_fts USING fts5(kind, ref_id, title, body, mtype);
@@ -227,7 +231,9 @@ INSERT INTO agent_memories VALUES (1,'shared','reference','zebrafish-memory','ze
 INSERT INTO record_fts VALUES ('memory','1','zebrafish-memory','zebrafish deploy notes','reference');
 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<60)
 INSERT INTO record_fts SELECT 'memory', 1000+i, 'noise-'||i, 'unrelated filler text', 'reference' FROM n;
-SQL
+""")
+con.close()
+PY
   local input="$BATS_TEST_TMPDIR/input.json"
   make_payload 'sess-norecall' 'please explain the zebrafish deploy notes' > "$input"
 
