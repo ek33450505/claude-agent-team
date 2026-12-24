@@ -11,14 +11,8 @@ SECTIONS:
   cache          api_request token / cache split and cost per day
   hooks          hook_execution_complete stats per hook_name
   workflow       api_request cost roll-up per workflow.run_id
-  safety         count of claude_code.safety_event rows (see FINDING)
 
-FINDING (2026-11-20): zero safety_event rows have ever landed, including after
-a PreToolUse hook rejected a Bash call (that rejection DID land as a
-tool_decision decision=reject row). The collector stores any event.name
-unfiltered, so Claude Code 2.1.311 is not exporting claude_code.safety_event on
-the logs pipeline in this config (possibly traces-only). The reject count from
-the tool_decision section is the available proxy.
+Blocked tool calls show up as decision=reject rows in the tool_decision section.
 
 DB ACCESS (deliberate deviation from cast_db.db_query):
   db_query swallows errors and returns [], so an error would look identical to
@@ -39,7 +33,7 @@ LIMITS: --days must be within 1..3650, --limit within 1..1000 (out of range is a
 argument error). --limit applies to the hooks and workflow sections only.
 
 Usage:
-  cast-otel-report.py [--days N] [--section tool_decision|cache|hooks|workflow|safety|all]
+  cast-otel-report.py [--days N] [--section tool_decision|cache|hooks|workflow|all]
                       [--limit N] [--json]
 Exit: 0 ok, 1 error (argument errors too). With --json the output is always valid
 JSON ({"error": ...} on error, including argument errors).
@@ -70,7 +64,7 @@ MAX_LIMIT = 1000
 
 DEFAULT_DAYS = 7
 DEFAULT_LIMIT = 20
-SECTION_NAMES = ('tool_decision', 'cache', 'hooks', 'workflow', 'safety')
+SECTION_NAMES = ('tool_decision', 'cache', 'hooks', 'workflow')
 
 Row = Dict[str, Any]
 
@@ -156,31 +150,12 @@ def workflow(conn: sqlite3.Connection, cutoff: str, limit: int = DEFAULT_LIMIT) 
     return _rows(conn, sql, (cutoff, int(limit)))
 
 
-def safety(conn: sqlite3.Connection, cutoff: str, limit: int = DEFAULT_LIMIT) -> List[Row]:
-    sql = (
-        "SELECT COUNT(*) AS safety_events FROM otel_events "
-        "WHERE event_name = 'safety_event' AND received_at >= ?"
-    )
-    return _rows(conn, sql, (cutoff,))
-
-
 SECTIONS: Dict[str, Callable[..., List[Row]]] = {
     'tool_decision': tool_decision,
     'cache': cache,
     'hooks': hooks,
     'workflow': workflow,
-    'safety': safety,
 }
-
-SAFETY_NOTE = (
-    "0 safety_event rows: Claude Code 2.1.311 is not exporting claude_code.safety_event "
-    "on the logs pipeline in this config (finding 2026-11-20). This does NOT mean nothing "
-    "was blocked; use the decision=reject count in the tool_decision section as the proxy."
-)
-
-
-def reject_count(rows: List[Row]) -> int:
-    return sum(r['n'] for r in rows if r.get('decision') == 'reject')
 
 
 def format_table(rows: List[Row]) -> str:
@@ -222,17 +197,11 @@ def collect(conn: sqlite3.Connection, names: Sequence[str], days: int, limit: in
     return {n: SECTIONS[n](conn, cutoff, limit) for n in names}
 
 
-def render_text(data: Dict[str, List[Row]], days: int, rejects: Optional[int] = None) -> str:
+def render_text(data: Dict[str, List[Row]], days: int) -> str:
     out: List[str] = []
     for name, rows in data.items():
         out.append(f'== {name} (last {days}d) ==')
-        if name == 'safety':
-            n = rows[0]['safety_events'] if rows else 0
-            out.append(f'safety_events: {n}')
-            if n == 0:
-                out.append(SAFETY_NOTE + (f' Rejects in window: {rejects}.' if rejects is not None else ''))
-        else:
-            out.append(format_table(rows))
+        out.append(format_table(rows))
         out.append('')
     return '\n'.join(out).rstrip('\n') + '\n'
 
@@ -291,10 +260,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     names = list(SECTION_NAMES) if args.section == 'all' else [args.section]
     try:
         data = collect(conn, names, args.days, args.limit)
-        rejects = None
-        if 'safety' in names and not args.as_json:
-            td = data.get('tool_decision') or tool_decision(conn, cutoff_iso(args.days))
-            rejects = reject_count(td)
     except sqlite3.Error as exc:
         return fail(f'sqlite error: {exc}')
     finally:
@@ -303,7 +268,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.as_json:
         print(json.dumps(data))
     else:
-        sys.stdout.write(render_text(data, args.days, rejects))
+        sys.stdout.write(render_text(data, args.days))
     return 0
 
 
