@@ -1,17 +1,15 @@
 # Working Conventions
 
-> Operational/recovery procedures (worktree recovery, multi-terminal coordination, post-push CI checks, branch grooming, workflow closures) live in `docs/operational-playbook.md`.
+> Situational procedures, incident history and measurements: `docs/operational-playbook.md` in the CAST repo (claude-agent-team). "Playbook" below points there.
 
 ## Planning
-- Match planning ceremony to task size — three tiers:
-  - **Trivial → inline-eligible** (typo, doc/comment fix, single-value non-protected-config tweak, ≤3-line doc trim): no formal plan, and when ALL **Inline tier** criteria below hold the main session may apply it **inline** — no specialist dispatch, no `code-reviewer`. Anything failing a criterion keeps the dispatch + review ceremony ("no plan" still never means "no dispatch" for it).
-  - **Single-session-sized** (one or a few files, finishable in one session): use native plan mode (Claude Code's built-in, in-session plan-then-act via shift-tab — no plan file, no manifest) with a single agent. This is the DEFAULT for ordinary code work.
-  - **Genuinely multi-file / multi-hour / multi-agent** (large refactors, migrations, features spanning many files): dispatch the `planner` agent to write a plan file + Agent Dispatch Manifest, then run `/orchestrate` to execute it in waves.
-- Don't reflexively spin up the `planner`→`/orchestrate` chain: most coding work has limited parallelizable components (single-agent is better), and multi-agent orchestration costs ~15x the tokens — reserve the chain for work that genuinely fans out.
-- Softening *planning* does NOT soften *review* or *dispatch*: the `code-reviewer` gate after every logical unit stays MANDATORY (see `## Code Quality`) — this is the Writer/Reviewer pattern, untouched here. Code changes still route to `frontend-writer`/`backend-writer`/specialists per global CLAUDE.md, even single-line ones.
-- `/orchestrate` consumes a manifest from the `planner` agent OR native plan mode — `planner` need not run first.
-- Tasks: 15-30 min max; break larger work into chunks
-- Each logical unit gets its own commit
+- Match planning to task size:
+  - **Trivial → inline-eligible** (typo, doc/comment fix, single-value non-protected-config tweak, ≤3-line doc trim): no plan. Apply it inline when all Inline tier criteria below hold; otherwise it still gets dispatch and review.
+  - **Single-session-sized** (one or a few files): native plan mode and a single agent. This is the default for ordinary code work.
+  - **Genuinely multi-file, multi-hour or multi-agent** (large refactors, migrations): dispatch the `planner` agent for a plan file and Agent Dispatch Manifest, then run `/orchestrate`. The `/plan` skill is this chain, not built-in plan mode. `/orchestrate` also accepts a manifest from native plan mode. The chain costs many times the tokens, so use it only for work that fans out.
+- Lighter planning does not lighten review or dispatch: code changes, even single-line ones, go to `frontend-writer`/`backend-writer`/specialists and through the review gate.
+- Split work into tasks of 15-30 minutes. Each logical unit gets its own commit.
+- `researcher`: deep investigation, external sources, recommendations. `Explore`: fast codebase navigation and searches.
 
 ## Inline tier (ceremony right-sizing by blast radius)
 The main session MAY apply a change **inline** — no specialist dispatch, no `code-reviewer` gate — ONLY when **every** condition holds:
@@ -24,121 +22,82 @@ Fail ANY condition → the standard ceremony applies (dispatch the specialist + 
 
 **Never relaxed, regardless of size** (the §1 hard-won core + the record): executable-code changes → specialist + `code-reviewer`; enforcement / security / destructive config → also `security`; the `commit` agent (record-feeding + irreversibility); the irreversibility interrupts; record-feeding cast.db hooks; destructive-test containment HARD RULES; the Status / Handoff / Facts protocol; `test-runner` isolation.
 
+**The §1 hard-won core:** the wipe guards, cast.db and the hooks that feed it, the irreversibility gates, destructive-test containment, and the tests of all of these.
+
 ## Code Quality
-- YAGNI: build only what was asked
-- DRY: find existing patterns before inventing new ones
-- TDD: write failing tests before implementation for logic-heavy tasks
-- Scope discipline: every change traces to the request. Fix a trivial bug only in a file you are ALREADY editing for the task — never open another file to "tidy" it; no "while I'm here" edits.
-- Out-of-scope or non-trivial findings: SURFACE, do not fix without an OK. Agents flag via `DONE_WITH_CONCERNS` (the Status `Concerns` field); the main session raises it to the user. (Surgical HARD RULES in `bash-specialist`/`commit` stay stricter — this does not loosen them.)
-- Run `code-reviewer` after every logical unit of changes **above the Inline tier** (trivial doc/comment/non-protected-config edits the main session applies inline are exempt — see **Inline tier**; anything touching code, enforcement/security/destructive config, or a §1 hard-won-core file is never exempt)
-- Never `git commit` directly (see `## Commits` for the agent + escape hatch)
+- Build only what was asked. Look for an existing pattern before inventing one. For logic-heavy tasks, write failing tests first.
+- Scope discipline: every change traces to the request. Fix a trivial bug only in a file you are ALREADY editing for the task; never open another file to tidy it, and make no "while I'm here" edits.
+- Out-of-scope or non-trivial findings: surface them, do not fix without an OK. Agents flag them via `DONE_WITH_CONCERNS`; the main session raises them to the user. The stricter rules in `bash-specialist` and `commit` still apply.
 - Route errors to the `debugger` agent rather than triaging inline.
-- The **dispatching session runs the review gate** — code-modifying agents do NOT attempt to self-dispatch `code-reviewer` (see `## Review Gate`)
 - All agents end with Status: `DONE` | `DONE_WITH_CONCERNS` | `BLOCKED` | `NEEDS_CONTEXT`
 
-## Review Gate (who runs it, and what a verdict is worth)
+## Review Gate
+- Run `code-reviewer` after every logical unit of changes above the Inline tier.
+- The dispatching session runs it. A teammate cannot: `code-reviewer` is declared `background: true`, and in-process teammates cannot spawn background agents. Code-modifying agents finish the unit, report `DONE` or `DONE_WITH_CONCERNS`, and stop. Never instruct an agent to attempt the gate.
+- A verdict is evidence about quality, never about existence. Confirm the diff is on disk (`git diff --stat`, `grep` the new string) before reading any verdict.
+- `code-reviewer` is nominally read-only but holds `Bash`, and one silently reverted the file it reviewed. So: (1) every reviewer dispatch says *"You are READ-ONLY; do not run `git checkout`/`restore`/`stash`; use `git show HEAD:<path>` to see prior state"*; (2) `shasum -a 256` the unit's files before the gate and re-compare after. Verify content after the gate, not only before.
+- Read `DONE_WITH_CONCERNS` notes in full; they can outrank a clean verdict.
+- Before any round 2+, run the full python suite and the self-lints. Scope re-reviews to the fix's delta.
+- Security loop stop rule: rounds are not capped. When a round's new High comes from the previous fix, stop patching: state the boundary, redesign.
 
-- **The dispatching session runs it — a teammate structurally cannot.** `code-reviewer` is declared `background: true` (`grep -l '^background: true' agents/core/*.md`), and an in-process teammate that tries gets *"In-process teammates cannot spawn background agents."* This is not depth-dependent and no retry helps; confirmed 4/4 on 2026-08-15. Code-modifying agents finish the unit, report `DONE` / `DONE_WITH_CONCERNS`, and stop. Never instruct an agent to attempt this.
-- **A verdict is evidence about *quality*, never about *existence*.** Confirm the diff is on disk (`git diff --stat`, `grep` the new string) BEFORE reading any verdict. A reviewer once returned *"APPROVED AS-IS, 15/15 passing"* for a change `grep` proved was never written.
-- **`code-reviewer` is nominally read-only but holds `Bash` — one silently reverted the file it reviewed** (clean `DONE`; `completions/cast.bash` back at `HEAD`; caught only by `git status` before commit, 2026-08-15). Two mitigations, both held on re-test: (1) every reviewer dispatch says *"You are READ-ONLY; do not run `git checkout`/`restore`/`stash`; use `git show HEAD:<path>` to see prior state"*; (2) `shasum -a 256` the unit's files before the gate and re-compare after. **Verify content after the gate, not only before.**
-- **Read `DONE_WITH_CONCERNS` notes in full — they can outrank a clean verdict.** On 2026-08-15 three real defects surfaced only from implementers' concerns notes, while four `code-reviewer` passes over the same code found none. The reviewer reasons about the code; the implementer has just touched the data. Never skim to the Status line.
-- **Rounds (G7, 2026-10-11).** Keep `code-reviewer` per unit; scope re-reviews to the fix's delta — round 2+ finds real defects at ~the round-1 rate (~8–9%).
-- **Security loop stop rule.** Rounds are NOT capped: on guard code later rounds found MORE (~25% vs ~10% at round 1): each fix opened a new hole. When a round's new High comes from the previous fix, stop patching: state the boundary, redesign.
-- **Before any round 2+, run the full python suite + self-lints** — they caught 2 failures four reviews missed (2026-10-10).
+## Dispatch-Prompt Contract
+Give the agent enough context in the prompt to start producing output immediately:
+- **Inline the context.** Paste the exact `file:line` anchors, snippets and old→new strings, never "read these N files first". If the agent would need to read 4+ files just to begin, compress that context into the prompt.
+- **Artifact first.** Ask for a skeleton of the deliverable in the first 1–2 tool calls, then refinement.
+- **Scope to the turn cap.** One logical unit per dispatch, sized to the agent's `maxTurns` (`grep '^maxTurns' agents/core/*.md`). Split big bites; never rely on a resume.
+- **Commit agent.** The dispatching session pre-stages the unit's files and pins `git diff --cached | shasum -a 256`; every `commit` dispatch lists those exact files, states "exclude everything else", and gives the pin. The agent stages nothing itself and stops `BLOCKED` on a mismatch. Outside an orchestrated task, also name the reviewers that passed; the "no approval record" WARN is then informational and stays out of the commit body.
+- **Per-unit diffs.** When several units' uncommitted work coexists, scope each `code-reviewer` dispatch to the unit's files, or commit prior units first.
+- **Leave roster dispatches unnamed.** A custom `name` replaces the agent type in the record. If a name is unavoidable, use `<agent-type>__<label>`; never exactly `commit`, which blocks the D5 pre-push identity gate.
+- **Small mechanical dispatches** (≤ ~3 edits, verbatim old→new supplied): include *"do NOT spawn subagents; the dispatching session runs the review gate."*
+- **`test-runner` runs alone.** It, and any process-killing or test-executing agent, must run in its own sequential batch, never in a `"parallel": true` batch or dispatch-group wave with any other agent, above all the review agents (`code-reviewer`, `security`, `frontend-qa`). Its timeout/kill path can reap sibling processes.
 
-## Agent Selection
-- Native plan mode vs the `planner` agent: see `## Planning`. The `/plan` skill IS the heavy `planner`→`/orchestrate` chain, not built-in plan mode.
-- Single-agent inline is the default — prefer one agent (yourself in native plan mode, or a single specialist dispatch) unless the work genuinely fans out across many files/agents; only then take on the `/orchestrate` overhead.
-- `researcher` (sonnet): deep investigation, external sources, recommendations
-- `Explore` subagent: fast codebase navigation, file/grep searches
+## Agent Turn Limits
+- An agent that hits its `maxTurns` cap returns partial output: marked partial, or ending mid-sentence with no Status line. Never relay it as done. When little work is left, resume it with SendMessage (a fresh turn budget) and state exactly what remains; otherwise re-dispatch with a smaller scope.
+- For work that needs more turns, split the dispatch rather than raising the cap.
 
-## Agent Turn Limits (maxTurns)
-- Every CAST agent has a `maxTurns` frontmatter cap, enforced by Claude Code. An agent that hits it returns the output it has, marked partial, with a hint to continue it via SendMessage. Its notification says "stopped at its N-turn limit". There is no Status/Handoff block, and its `agent_runs` row stays `running` with no response (probed 2026-12-23, Claude Code 2.1.356).
-- Scope dispatch prompts to fit the cap; a SendMessage resume grants a fresh turn budget when little work is left. The caps are in each agent's frontmatter (`grep '^maxTurns' agents/core/*.md`).
-- A result marked partial, or a final message that ends mid-sentence with no Status line, is a truncation. Never relay it as done: resume it and state exactly what remains, or re-dispatch with a smaller scope.
-- For tasks that legitimately need more turns (large migrations, multi-file sweeps), split into smaller dispatches rather than raising caps further — the cap is a runaway-loop guard.
-
-## When an Agent Goes Quiet (two causes, opposite remedies)
-An agent that delivers nothing has TWO possible causes, and guessing wrong is expensive in both directions. **Before re-dispatching or redoing the work, read the record:** `cast review <agent-name-or-prefix> [--last N]` prints `agent_runs.status` and `response` together — that pair is the discriminator.
-- **`status='DONE'` with a populated `response` → transport loss.** The work is finished; only delivery dropped it. Read it, do NOT re-run. Observed 3× in one session (2026-08-15): 2938, 3135 and 4151 chars of complete work the orchestrator never saw.
-- **A result marked partial, or `running` with an empty `response` long after the agent's usual run time → likely a turn-cap hit.** Resume it, or re-dispatch with a smaller scope.
-- Honest limit: only ~79% of `DONE` runs carry a response, and **no** non-DONE run carries one at all (measured 2026-08-15 over the rolling 30d window — re-measure, don't cite this literal). `(no response recorded)` is the correct output for the rest — it is NOT evidence the agent failed.
-- Still `running`? Check `cast agents --live` before concluding anything — it lists in-flight runs with elapsed time. **Do NOT re-dispatch on `running` alone:** only ~1.5% of runs never end and `code-reviewer` averages 1.6 min, so `running` usually means slow, not dead. Misreading it as stalled once caused two agents to edit the same file. Note elapsed is the ONLY live signal — `tool_uses`, `branch` and `model` are written at completion, so they are empty mid-run by design, not a fault.
-
-## Dispatch-Prompt Contract (context-at-dispatch)
-The 95K-token zero-yield burn (a bash-specialist read 8 files, wrote nothing, hit maxTurns) was an *authoring* failure, not a cap failure. Every dispatch MUST give the agent enough inlined context to start producing output immediately:
-- **Inline the context, don't defer it.** Paste the exact `file:line` anchors / snippets / old→new strings the agent needs — never "study/read these N files first." If the agent would need to read 4+ files just to begin, compress that context into the prompt before dispatch.
-- **Demand artifact-first.** "Write a skeleton of the deliverable in your first 1–2 tool calls, then refine" — so a truncated run leaves a salvageable artifact, never zero output.
-- **Scope to the turn cap.** One logical unit per dispatch, sized to the agent's maxTurns (bash-specialist 30, frontend-writer/backend-writer 80). Split big bites; never rely on a resume.
-Agents enforce the reciprocal half (`cast-conventions` → Truncation Prevention: artifact-first + read-before-write refusal).
-- **Scope the commit agent explicitly.** The dispatching session pre-stages the unit's files and pins `git diff --cached | shasum -a 256`; every `commit` dispatch lists those exact files, states "exclude everything else", and gives the pin. The agent stages nothing itself and stops `BLOCKED` on a mismatch. An unscoped dispatch swept `docs/decision-log.md` into an unrelated commit (LF-5, 2026-07-01).
-- **Per-unit review gates need per-unit diffs.** When multiple units' uncommitted work coexists, scope each `code-reviewer` dispatch to the unit's files (or commit prior units first) — a reviewer shown the whole tree false-BLOCKs on other units' legitimate work (LF-9, 2026-07-01).
-- **Commit dispatches without a `task_id` log an expected "no approval record" WARN.** When dispatching `commit` outside an orchestrated task, state the review provenance in the prompt (which reviewers passed); the WARN is informational, not a failure. Keep it out of the commit body.
-- **Leave roster dispatches unnamed.** A custom `name` **overwrites the registered type in the hook payload** (CC docs: `name` is *"the value hooks receive as `agent_type`"*; no key carries `subagent_type`), so `name: "fix-advisory"` lands in `agent_runs` / `agent_protocol_violations` unattributable (2026-08-14: 59 such violations in 7d buried the ~10 real ones). If a name is unavoidable, use `<agent-type>__<label>`; never exactly `commit`, which blocks the D5 pre-push identity gate.
-- **Small-mechanical tier: forbid subagents explicitly.** For a dispatch of ≤ ~3 edits with verbatim old→new supplied, include the clause *"do NOT spawn subagents; the dispatching session runs the review gate."* Without it, an agent burned its entire turn budget spawning a reviewer to approve a step it had never written to disk; adding the clause fixed it immediately.
-
-## Parallel Dispatch
-- `test-runner` (and any process-killing / test-executing agent) MUST run in its OWN sequential batch. It MUST NEVER share a `"parallel": true` batch or a dispatch-group wave with any other agent — most critically the review agents (`code-reviewer`, `security`, `frontend-qa`).
-- Reason: `test-runner`'s suite-timeout/kill path can reap co-scheduled sibling processes — a co-scheduled `code-reviewer` was killed this way on 2026-06-14. Isolating `test-runner` in its own batch keeps the kill blast radius to itself.
+## When an Agent Goes Quiet
+Before re-dispatching or redoing the work, read the record: `cast review <agent-name-or-prefix> [--last N]` prints `agent_runs.status` and `response` together.
+- `status='DONE'` with a populated `response`: the work is finished and only delivery dropped it. Read it, do not re-run.
+- A result marked partial, or `running` with an empty `response` long after the agent's usual run time: likely a turn-cap hit. Resume it, or re-dispatch with a smaller scope.
+- `(no response recorded)` is not evidence that the agent failed; many `DONE` runs and all other runs lack a response.
+- Still `running`? Check `cast agents --live`. Do not re-dispatch on `running` alone: it usually means slow, not dead, and elapsed time is the only live signal.
 
 ## Workflow Authoring (stage model selection)
-`Workflow` stages and built-in agents inherit the **main-loop model** whenever `model` is omitted, and `agentType` supplies the roster agent's *prompt*, NOT its frontmatter model — so the roster's haiku assignments are discarded unless each stage pins its own. Set it per stage:
-- **Mechanical / scout / gather** (collection, grep/scan, mechanical transforms) → `model: 'haiku'`; **analytical middle** (per-item review, single-source synthesis) → `'sonnet'`; **synthesis / verify / adversarial-judge tops** → `'opus'`.
-- Omit `model` ONLY when the whole workflow is genuinely opus-hard — never let a mechanical fan-out inherit opus. Mirror this for `effort`. Pin a `label` so the record can measure the before/after.
-- **Built-in agents (`Explore`, `Plan`, `general-purpose`) have no frontmatter at all**, so an unpinned dispatch runs on the session model. Pass `model` explicitly — a search agent on opus is pure waste.
-- Enforced for repo workflows by `scripts/cast-lint-workflow-stage-models.py` (Self-Lints) and, since 2026-10-03, at runtime: the PreToolUse dispatcher **denies** a `Workflow` call (inline `script` or `scriptPath`) whose `agent()` stage omits `model:`. Opt out per stage with `// cast-lint: inherit-model -- <reason>` on or above the `agent(` line. Saved workflows run by `name` are not linted, and a `model:` passed via a variable or spread is denied, so use the opt-out there.
+`Workflow` stages and built-in agents (`Explore`, `Plan`, `general-purpose`) inherit the main-loop model when `model` is omitted; `agentType` supplies a roster agent's prompt, not its model. Set `model` on every stage and every built-in dispatch:
+- Mechanical, scout, gather → `'haiku'`; per-item review, single-source synthesis → `'sonnet'`; synthesis, verify, adversarial judge → `'opus'`. Set `effort` the same way, and pin a `label`.
+- Omit `model` only when the whole workflow is genuinely opus-hard. A PreToolUse gate denies a `Workflow` call whose `agent()` stage omits `model:`; opt out per stage with `// cast-lint: inherit-model -- <reason>` on or above the `agent(` line. Limits of the gate: Playbook.
 
-**Measure, don't remember — never cite a frozen cost literal here.** `com.cast.db-prune` prunes on `CAST_DB_PRUNE_DAYS` (default 90; OTLP tables 7), so the RETAINED span is whatever survives that, not the window itself — a cited share is meaningless without the span it covers, and any figure written here goes stale. Recompute before citing: `just -g window` FIRST (prints the real span), then `just -g cost`, `just -g model-mix`, `just -g cost-weekly`, `just -g model-drift`. Recipes live in `~/.config/just/justfile`.
+Never cite a cost figure from memory or a rules file: recompute it, `just -g window` first. Recipes: Playbook.
 
 ## Irreversibility Interrupts
 - Irreversible/destructive ops that always gate (never run ad hoc): `git push` & force-push, PR/force-merge, schema migration, DB row deletion (prune), destructive `rm -rf`/rmtree, process mass-kill (`pkill`/`killall`), raw `git commit`/`git stash`.
-- Auto-chain rule: hook guards and confirm-pauses protect interactive sessions but are BYPASSED in headless/managed runs and ABSENT in cron/launchd. An irreversible op is auto-chain-safe ONLY via a fail-closed script gate (back-up-or-abort, e.g. `cast-migrate.py`, `cast-db-prune.py`) or an agent text-refusal — never rely on a hook for unattended safety.
-- New destructive automation MUST carry its own fail-closed gate (declare blast radius; back up or abort before deleting).
-- Canonical per-op ledger (enforcement + auto-chain-safety column): `docs/architecture/cast-protocol-spec.md` §2.5.
+- Auto-chain rule: hook guards and confirm-pauses protect interactive sessions but are bypassed in headless/managed runs and absent in cron/launchd. An irreversible op is auto-chain-safe only via a fail-closed script gate (back-up-or-abort, e.g. `cast-migrate.py`, `cast-db-prune.py`) or an agent text-refusal. Never rely on a hook for unattended safety.
+- New destructive automation must carry its own fail-closed gate (declare blast radius; back up or abort before deleting).
+- Per-op ledger: `docs/architecture/cast-protocol-spec.md` §2.5.
 
 ## Testing
-
-> Passing tests are not a per-merge/per-push requirement; they are fixed in batches before version releases (unrelated gate failures otherwise stall merges).
-> EXCEPTIONS that still block immediately: (1) destructive tests (anything that can damage the live
-> runtime — see project_cast_recovery_state memory), (2) failures clearly caused by the change being made.
-> **NEVER run the full BATS suite against a real $HOME — the isolated-temp-HOME requirement is permanent**
-> **(see cast-blast-radius-guard.bats §3.8.A regression coverage), not conditional on a pending fix.**
-
-- Tests alongside source: `Foo.jsx` -> `Foo.test.jsx`
-- Test behavior (`getByRole`/`getByText`), not implementation
-- Cover: happy path, edge cases, error states
-- A new gate (lint, hook, CI check) isn't done until probed on its REAL default path: plant a violation, run with no env overrides, watch it bite. Passing only via the test/override path is false green (blast-radius lint scanned 0 files, exited 0, 2026-06-12).
-- **State what a PASSING check looks like while the bug is still present.** If you cannot answer that instantly, you have built a *proxy* — a predicate that is exactly true and says nothing about the thing it stands in for. A false proxy fails loudly; a true one gives no signal at all. Real instances: `diff … | grep -c … || echo 0` under `pipefail` (`diff` exits 1 *on success*); a drift test asserting "output names the file" instead of "the report is well-formed"; a wait-loop that matched the *continuation* of the line it was waiting to see fixed.
-- **Mutation-test every new gate or test:** revert the fix, confirm the new test FAILS, restore, confirm it passes. An assertion that never fails is indistinguishable from one that cannot fail — this caught two weak tests on 2026-08-15.
-- **A BATS fixture must never contain the `@test` token at ANY indentation.** Two gates are in tension: `cast-count-planned-tests.sh` counts only `^@test`, but CI's bats parses `^[[:space:]]*@test` — so indenting a fixture's `@test` to satisfy the counter is what makes bats read it as a declaration in the OUTER file; two fixtures sharing a name aborted the whole run (CI 2026-08-16, green locally on Bats 1.14.0, which does not do this). Fixtures need only the path literal the code greps for — omit the token entirely.
-- **Anything wrapping a command can silently replace the exit status you meant to report.** A pipeline as the LAST command is the usual shape and `tee` the usual culprit, but the mechanism is general: `make ci-local | tee log` read 0 over a run that ended `Error 1`; obeying that rule, `make ci-local > log 2>&1` *still* read 0, because the final command was `echo "$?" | tee -a "$LOG"`. Capture the instant the command returns — `cmd > log 2>&1; rc=$?` — echo `$rc` as a plain command; never let a pipe be last. ⚠️ **The background/task-notification wrapper is the same trap but NOT author-controlled** — it reported "exit code 0" for a suite whose own last line printed `BATS_RC=1`, so there the only defence is reading discipline: read TAP counts (`1..N`, `not ok`), never the summary. Same proxy family as `diff … | grep -c … || echo 0` above; assume it recurs in a new shape.
-- New BATS files using `date`/`stat`/`sed` get a Docker Ubuntu pass before push, not just macOS — BSD/GNU flag divergence (e.g. BSD-only `date -v`) breaks CI (2026-06-12).
-
-## Accessibility (UI projects)
-Full checklist moved to the **`typescript-conventions`** skill (loaded on demand when writing TSX/React — exactly when it applies). Applies on the first pass, never as a later sweep; dispatch `frontend-qa` for a dedicated a11y review before commit on UI-heavy changes.
+- GitHub's required checks must pass before a merge. Other test failures do not block a push or a merge; they are fixed in batches before version releases. Two exceptions block immediately: (1) destructive tests (anything that can damage the live runtime), (2) failures clearly caused by the change being made.
+- Never run the full BATS suite against a real `$HOME`. Any test that touches `$HOME` needs an isolated temp HOME. This is permanent, not conditional on a pending fix.
+- Cover the happy path, edge cases and error states. Test behavior, not implementation.
+- A new gate (lint, hook, CI check) or test isn't done until you have seen it fail: plant a violation on its real default path with no env overrides, and revert the fix to confirm the test fails. State what a passing check looks like while the bug is still present; if you cannot, it is a proxy. More in `rules/tests.md`.
+- Capture an exit status the instant the command returns, never through a pipe: `cmd > log 2>&1; rc=$?`. A background-task notification reports the wrapper's exit code, so read the TAP counts (`1..N`, `not ok`) in the log.
 
 ## SQL / Data
-- `db-reader` for read-only exploration
-- Optimized queries with filters; BigQuery via `bq query` CLI
+- `db-reader` for read-only exploration. Filter queries; BigQuery via the `bq query` CLI.
 
 ## Commits
-- Use the `commit` agent — never raw `git commit` (escape hatch when agent unavailable: `CAST_COMMIT_AGENT=1 git commit`)
-- Imperative mood, concise (`Add feature X`, `Fix bug in Y`)
+- Use the `commit` agent, never raw `git commit` (escape hatch when the agent is unavailable: `CAST_COMMIT_AGENT=1 git commit`).
+- Imperative mood, concise (`Add feature X`, `Fix bug in Y`). Commit at least hourly during implementation sessions.
 
 ## Context Management
-- Auto-compact handles the window (about 400K by default on 1M models; `/autocompact` changes it). Compact by hand at a natural break: after a commit, or before switching to an unrelated task.
-- `/compact` to summarize; `/clear` + `/resume` for fresh start
-- Commit before compacting — compact discards tool output history
-- Commit at least hourly during implementation sessions
-- Run `/usage` periodically to monitor token spend; run `/cost` after long sessions for per-model + cache-hit breakdown — both feed the monthly cost re-evaluation cadence.
-- `CLAUDE_CODE_SCRIPT_CAPS=100` (`managed-settings.d/00-env.json`) does not stop runaway agent loops: the variable takes a JSON object of per-script call limits and applies only with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` set. Rely on `maxTurns`.
+- Auto-compact handles the window (`/autocompact` changes it). Compact by hand at a natural break: after a commit, or before switching to an unrelated task. Commit before compacting, because it discards tool output history.
+- `/clear` + `/resume` for a fresh start. `/usage` shows token spend; `/cost` the per-model breakdown after a long session.
 
 ## Branch Naming
-- Before starting any phase/feature work, verify the current branch matches the phase name (e.g., Phase C3 work must land on feature/c3-*, not feature/c2-*).
-- When orchestrating a new phase, explicitly create and checkout the correctly-named branch FIRST before any edits or agent dispatches.
+- Before starting phase or feature work, check that the current branch matches the phase name (Phase C3 work lands on `feature/c3-*`). For a new phase, create and check out the correctly named branch before any edit or dispatch.
 
 ## Stat/Fact Verification
-- Before writing any public-facing content (LinkedIn, README, dev.to articles, announcements) that cites project stats (agent counts, test counts, line counts), verify numbers against the actual repo state — do not rely on memory or prior session context.
+- Before writing public-facing content (LinkedIn, README, dev.to, announcements) that cites project stats (agent, test or line counts), verify the numbers against the actual repo, not memory or an earlier session.
 
 ## Finding Past Work
 
@@ -150,4 +109,3 @@ Full checklist moved to the **`typescript-conventions`** skill (loaded on demand
 
 - Auto-memory entries that name a wired hook, registered route, or flag-gated feature must be verified on disk before being relied on for new work. Memory records intent and snapshots; reality is the file system and live config.
 - When recommending action based on a memory entry that names a specific function/path/script, grep or stat the target first. "The memory says X exists" is not the same as "X exists now."
-- Bug class context: 2026-05-05 — a 3-week-old auto-memory said `SessionStart read hook added 2026-04-26` but the hook had never been wired. The intent was recorded; the wiring step never happened. The memory was honest about what it observed.
