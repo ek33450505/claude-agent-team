@@ -4,6 +4,8 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+## [10.11.0] — 2026-12-23
+
 ### Changed
 - **Sessions on 1M-context models now auto-compact near 400K tokens instead of 800K.** The shipped
   `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=80` is gone: on those models it replaced Claude Code's own window with 1M. The status
