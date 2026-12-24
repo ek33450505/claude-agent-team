@@ -1266,9 +1266,10 @@ def _prior_leg_totals(conn, agent_id: str, row_id) -> dict:
 def _leg_delta_values(db: str, agent_id: str, row_id, current: dict) -> dict:
     """current (cumulative transcript totals) minus earlier legs' stored values.
 
-    None stays None. Each result is clamped at >= 0: rows written before this
-    change hold cumulative values, so an agent resumed across the fix can
-    over-subtract; that residual is clamped, not corrected (no migration).
+    None stays None. Each result is clamped at >= 0: older rows hold cumulative
+    values, or totals inflated by counting usage once per content-block line, so
+    an agent resumed across either fix can over-subtract; that residual is
+    clamped, not corrected (no migration).
     """
     # Short timeout: this read-only lookup plus the 3x5s UPDATE retries must fit the 15s hook budget.
     conn = sqlite3.connect(db, timeout=2)
@@ -1289,24 +1290,62 @@ def _leg_delta_values(db: str, agent_id: str, row_id, current: dict) -> dict:
     return out
 
 
-def _compute_cost_usd(entry: dict, total_input, total_output, cache_create, cache_read) -> float:
-    """Anthropic cost formula from a pricing-table entry (pure; mirrored by cast-recost-agent-runs._cost).
+_USAGE_COST_MOD = None  # None=unattempted, False=load failed, module=loaded
 
-    5m cache write = 1.25x input; cache read = entry["cache_read_multiplier"] (default 0.1x).
+
+def _get_usage_cost_module():
+    """Load cast_usage_cost by sibling realpath (never a CWD-derived sys.path import)."""
+    global _USAGE_COST_MOD
+    if _USAGE_COST_MOD is None:
+        try:
+            import importlib.util as _ilu
+            spec = _ilu.spec_from_file_location(
+                "cast_usage_cost",
+                os.path.join(os.path.dirname(os.path.realpath(__file__)), "cast_usage_cost.py"),
+            )
+            mod = _ilu.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _USAGE_COST_MOD = mod
+        except Exception:
+            _USAGE_COST_MOD = False
+    return _USAGE_COST_MOD or None
+
+
+class _TokenTally:
+    """Token totals and first model only, for when cast_usage_cost cannot load.
+
+    Keeps the row's tokens and model recorded; cost stays NULL.
     """
-    rate_in = entry.get("cost_per_million_input", 3.0)
-    rate_out = entry.get("cost_per_million_output", 15.0)
-    read_mult = entry.get("cache_read_multiplier", 0.1)
-    return round(
-        (
-            total_input * rate_in
-            + total_output * rate_out
-            + cache_create * rate_in * 1.25
-            + cache_read * rate_in * read_mult
-        )
-        / 1_000_000,
-        6,
-    )
+
+    def __init__(self) -> None:
+        self.model: Optional[str] = None
+        self._by_key: dict = {}  # message.id (else line number) -> 4 token counts
+        self._lines = 0
+
+    def add(self, obj: dict) -> None:
+        msg = obj.get("message") if isinstance(obj.get("message"), dict) else {}
+        usage = msg.get("usage") if isinstance(msg.get("usage"), dict) else obj.get("usage")
+        if not isinstance(usage, dict):
+            return
+        counts = []
+        for k in ("input_tokens", "output_tokens",
+                  "cache_read_input_tokens", "cache_creation_input_tokens"):
+            v = usage.get(k)
+            counts.append(v if type(v) is int and 0 <= v < 2 ** 53 else 0)
+        self._lines += 1
+        mid = msg.get("id")
+        self._by_key[mid if isinstance(mid, str) and mid else self._lines] = tuple(counts)
+        if not self.model and isinstance(msg.get("model"), str):
+            # A lone surrogate would make the row UPDATE fail.
+            self.model = msg["model"][:128].encode("utf-8", "replace").decode("utf-8")
+
+    @property
+    def has_usage(self) -> bool:
+        return bool(self._by_key)
+
+    def totals(self) -> tuple:
+        """Summed token counts, clamped to SQLite's integer range."""
+        return tuple(min(sum(r[i] for r in self._by_key.values()), 2 ** 63 - 1) for i in range(4))
 
 
 def stage2_transcript_cost(ctx: Ctx) -> None:
@@ -1418,13 +1457,13 @@ def stage2_transcript_cost(ctx: Ctx) -> None:
                     sess,
                 )
         elif _tfd >= 0:
-            total_input = 0
-            total_output = 0
-            total_cache_read = 0
-            total_cache_create = 0
+            usage_cost = _get_usage_cost_module()
+            if usage_cost is None and log_hook_failure:
+                log_hook_failure("cast-subagent-stop-hook:usage_cost_load", -1,
+                                 "cast_usage_cost unavailable; cost_usd left NULL", sess)
+            usage = usage_cost.UsageAccumulator() if usage_cost else _TokenTally()
             total_tool_uses = 0
             edited = set()
-            found_usage = False
             # C1: the last assistant turn, captured in the SAME pass as the token
             # counts. Costs one comparison per line and needs no second read.
             _recov_text = ""
@@ -1439,6 +1478,8 @@ def stage2_transcript_cost(ctx: Ctx) -> None:
                     try:
                         obj = json.loads(raw_line)
                     except Exception:
+                        continue
+                    if not isinstance(obj, dict):
                         continue
                     msg = obj.get("message", {}) if isinstance(obj.get("message"), dict) else {}
                     _content = msg.get("content")
@@ -1466,16 +1507,8 @@ def stage2_transcript_cost(ctx: Ctx) -> None:
                                     _fpath = _inp.get(_key)
                                     if isinstance(_fpath, str) and _fpath:
                                         edited.add(_fpath)
-                    usage = msg.get("usage") if isinstance(msg.get("usage"), dict) else obj.get("usage")
-                    if not isinstance(usage, dict):
-                        continue
-                    total_input += usage.get("input_tokens", 0) or 0
-                    total_output += usage.get("output_tokens", 0) or 0
-                    total_cache_read += usage.get("cache_read_input_tokens", 0) or 0
-                    total_cache_create += usage.get("cache_creation_input_tokens", 0) or 0
-                    found_usage = True
-                    if not transcript_model and isinstance(msg.get("model"), str):
-                        transcript_model = msg["model"]
+                    usage.add(obj)
+                    transcript_model = transcript_model or usage.model
 
             # C1: recover the response when the payload carried none.
             #
@@ -1506,7 +1539,8 @@ def stage2_transcript_cost(ctx: Ctx) -> None:
                     response_text = ("[recovered-from-transcript] " + _rec)[:20000]
                     ctx.response_text = response_text
 
-            if found_usage:
+            if usage.has_usage:
+                total_input, total_output, total_cache_read, total_cache_create = usage.totals()
                 transcript_totals = True
                 input_tokens = total_input
                 output_tokens = total_output
@@ -1527,23 +1561,22 @@ def stage2_transcript_cost(ctx: Ctx) -> None:
                 ctx.edited_files = sorted(edited)
                 ctx.file_class = classify_files(ctx.edited_files)
 
-                # Load pricing table
                 # Load pricing table (missing file/entry => {} => helper defaults 3/15/0.1)
-                entry: dict = {}
-                try:
-                    if pricing_path and os.path.isfile(pricing_path):
-                        with open(pricing_path, "r") as pf:
-                            pricing = json.load(pf)
-                        models = pricing.get("models", {})
-                        model_key = transcript_model or ""
-                        entry = models.get(model_key) or models.get("_default") or {}
-                except Exception as _pe:
-                    entry = {}
-                    if log_hook_failure:
-                        log_hook_failure("cast-subagent-stop-hook:pricing_load", -1, str(_pe), sess)
+                if usage_cost:
+                    models: dict = {}
+                    try:
+                        if pricing_path and os.path.isfile(pricing_path):
+                            with open(pricing_path, "r") as pf:
+                                loaded = json.load(pf).get("models", {})
+                            if not isinstance(loaded, dict):
+                                raise ValueError("pricing 'models' is not an object")
+                            models = loaded
+                    except Exception as _pe:
+                        if log_hook_failure:
+                            log_hook_failure("cast-subagent-stop-hook:pricing_load", -1, str(_pe), sess)
 
-                # Anthropic full cost formula (cache tokens dominate)
-                cost_usd = _compute_cost_usd(entry, total_input, total_output, cache_create or 0, cache_read or 0)
+                    # Priced per API response: long-prompt tiers and mid-run model changes.
+                    cost_usd = usage.cost_usd(models)
             else:
                 if log_hook_failure:
                     log_hook_failure(

@@ -674,8 +674,73 @@ SQL
 
   assert_output --partial "agent runs that stopped without Status — 1 in last 7d"
   assert_output --partial "session_limit"
-  assert_output --partial "hit the plan session limit"
+  assert_output --partial "hit the plan 5-hour (session) limit"
   refute_output --partial "likely maxTurns cap hit"
+}
+
+@test "silent truncations: 5-hour-limit response classifies as session_limit, not maxTurns" {
+  _create_minimal_core_tables "$CAST_DB_PATH"
+  _create_honesty_tables "$CAST_DB_PATH"
+
+  sqlite3 "$CAST_DB_PATH" "ALTER TABLE agent_runs ADD COLUMN agent TEXT;" 2>/dev/null || true
+  sqlite3 "$CAST_DB_PATH" "ALTER TABLE agent_runs ADD COLUMN abandoned_at TEXT;" 2>/dev/null || true
+  sqlite3 "$CAST_DB_PATH" "ALTER TABLE agent_runs ADD COLUMN response TEXT;" 2>/dev/null || true
+
+  sqlite3 "$CAST_DB_PATH" <<'SQL'
+INSERT INTO agent_runs (agent, abandoned_at, status, response)
+VALUES ('workflow-subagent', datetime('now', '-1 day'), 'abandoned',
+        'Working on the fix now. You''ve hit your 5-hour limit · resets 6:10pm (America/New_York)');
+SQL
+
+  _run_doctor
+
+  assert_output --partial "agent runs that stopped without Status — 1 in last 7d"
+  assert_output --partial "session_limit   1"
+  assert_output --partial "hit the plan 5-hour (session) limit"
+  refute_output --partial "likely maxTurns cap hit"
+}
+
+@test "silent truncations: PARTIAL response with the 5-hour-limit message classifies as session_limit" {
+  _create_minimal_core_tables "$CAST_DB_PATH"
+  _create_honesty_tables "$CAST_DB_PATH"
+
+  sqlite3 "$CAST_DB_PATH" "ALTER TABLE agent_runs ADD COLUMN agent TEXT;" 2>/dev/null || true
+  sqlite3 "$CAST_DB_PATH" "ALTER TABLE agent_runs ADD COLUMN abandoned_at TEXT;" 2>/dev/null || true
+  sqlite3 "$CAST_DB_PATH" "ALTER TABLE agent_runs ADD COLUMN response TEXT;" 2>/dev/null || true
+
+  sqlite3 "$CAST_DB_PATH" <<'SQL'
+INSERT INTO agent_runs (agent, abandoned_at, status, response)
+VALUES ('workflow-subagent', datetime('now', '-1 day'), 'abandoned',
+        '[PARTIAL — recovered from transcript; SubagentStop never fired] You''ve hit your 5-hour limit · resets 6:10pm (America/New_York)');
+SQL
+
+  _run_doctor
+
+  assert_output --partial "agent runs that stopped without Status — 1 in last 7d"
+  assert_output --partial "session_limit   1"
+  assert_output --partial "hit the plan 5-hour (session) limit"
+  refute_output --partial "SubagentStop never fired"
+}
+
+@test "silent truncations: completed report merely mentioning the 5-hour limit is not session_limit" {
+  _create_minimal_core_tables "$CAST_DB_PATH"
+  _create_honesty_tables "$CAST_DB_PATH"
+
+  sqlite3 "$CAST_DB_PATH" "ALTER TABLE agent_runs ADD COLUMN agent TEXT;" 2>/dev/null || true
+  sqlite3 "$CAST_DB_PATH" "ALTER TABLE agent_runs ADD COLUMN abandoned_at TEXT;" 2>/dev/null || true
+  sqlite3 "$CAST_DB_PATH" "ALTER TABLE agent_runs ADD COLUMN response TEXT;" 2>/dev/null || true
+
+  sqlite3 "$CAST_DB_PATH" <<'SQL'
+INSERT INTO agent_runs (agent, abandoned_at, status, response)
+VALUES ('researcher', datetime('now', '-1 day'), 'abandoned',
+        'Report: usage resets under the 5-hour limit. Status: DONE');
+SQL
+
+  _run_doctor
+
+  assert_output --partial "agent runs that stopped without Status — 1 in last 7d"
+  assert_output --partial "completed       1"
+  refute_output --partial "session_limit"
 }
 
 @test "silent truncations: NULL response classifies as no_output and gets maxTurns advice" {
@@ -791,7 +856,7 @@ SQL
 
   assert_output --partial "agent runs that stopped without Status — 1 in last 7d"
   assert_output --partial "session_limit   1"
-  assert_output --partial "hit the plan session limit"
+  assert_output --partial "hit the plan 5-hour (session) limit"
   refute_output --partial "partial"
 }
 

@@ -40,6 +40,7 @@ _SITES = {
     'cast-snapshot.py': '_invoke_db_backup()',
     'cast-memory-consolidate.py': '_pre_consolidate_backup(os.environ["CAST_DB_PATH"])',
     'cast-recost-agent-runs.py': '_backup_gate()',
+    'cast-rebuild-agent-cost.py': '_backup_gate()',
 }
 
 _PLANT = 'import os\nopen(os.environ["CAST_PLANT_MARKER"], "a").write(__file__ + " argv0=" + __import__("sys").argv[0] + "\\n")\n'

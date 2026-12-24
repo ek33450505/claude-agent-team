@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # cast doctor "model-pricing" check: models seen in agent_runs (7d) that are
-# absent from config/model-pricing.json are silently priced at _default.
+# absent from config/model-pricing.json are priced by family fallback or _default.
 
 load 'test_helper/bats-support/load'
 load 'test_helper/bats-assert/load'
@@ -38,7 +38,7 @@ _line() {
   _seed "'claude-priced'" 1
   _seed "'claude-newmodel-9'" 1
   _line
-  assert_output --partial "model-pricing: 1 model(s) seen in 7d priced at _default"
+  assert_output --partial "model-pricing: 1 model(s) seen in 7d not in the price table"
   assert_output --partial "claude-newmodel-9"
   refute_output --partial "claude-priced,"
 }
@@ -71,5 +71,5 @@ _line() {
   _seed "'claude-newmodel-9'" 1
   _line
   assert_output --partial "model-pricing: config not found"
-  refute_output --partial "priced at _default"
+  refute_output --partial "not in the price table"
 }

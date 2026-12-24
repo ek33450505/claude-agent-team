@@ -4,6 +4,36 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+## [10.9.2] — 2026-12-23
+
+### Fixed
+- **Subagent tokens and cost were recorded about 2x too high.** Claude Code writes one transcript line per content block
+  and repeats the response's usage on each; the SubagentStop hook added every line. Usage is now counted once per
+  `message.id`. Existing rows stay inflated until they are rebuilt (see `cast-rebuild-agent-cost.py` below), so do not
+  compare cost figures across this version without rebuilding first.
+- **Opus 5.6, Sonnet 5.6, Fable 5.2 and Mythos 5.2 had no price entry** and were billed at the $3/$15 default. All four are
+  in `config/model-pricing.json`. An unlisted model now takes the price of its undated id, then of the newest listed model
+  in its family, before the default; `cast doctor` still reports it.
+- **Haiku 5.5 requests over 100,000 prompt tokens were priced at the base rate** instead of the 5x long-prompt rate. Cost
+  is now computed per API response, which also prices runs that change model part-way.
+- **Odd transcript data could drop a run's tokens and cost.** Malformed token values count as 0, lines that are not JSON
+  objects are skipped, totals are kept within SQLite's integer range, and model ids are cleaned and capped at 128
+  characters.
+- **`cast doctor` missed the renamed usage-limit message.** Claude Code 2.1.312 calls the session limit the "5-hour limit";
+  agents stopped by it were filed under another cause. Both forms are recognized.
+
+### Added
+- **`scripts/cast-rebuild-agent-cost.py`** recomputes the tokens and cost of existing `agent_runs` rows from the original
+  transcripts. It previews by default. `--apply` requires a verified backup, writes an undo file, updates in one
+  transaction and reads the rows back; `--undo FILE` restores agents whose rows still hold the rebuilt values. Agents that
+  may still be active are skipped, and rows without a transcript are left as they are and counted. Afterwards run
+  `scripts/cast-db-rollup.py` to refresh the daily totals.
+- `scripts/cast_usage_cost.py`: the price lookup and per-response cost logic shared by the hook and the tools above.
+
+### Changed
+- `cast-recost-agent-runs.py` skips models with a long-prompt rate, because it only has per-row totals. Do not run it with
+  `--apply` after a rebuild: it reprices a whole row at one model.
+
 ## [10.9.1] — 2026-11-22
 
 ### Security

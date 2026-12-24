@@ -36,6 +36,7 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 import cast_subagent_stop as css  # noqa: E402
+import cast_usage_cost as usage_cost  # noqa: E402
 
 
 class _IsolatedHomeTestCase(unittest.TestCase):
@@ -4390,7 +4391,7 @@ class TestResumedAgentPerLegDeltas(_IsolatedDbPathTestCase):
                                               + 2000 * 3 * 0.1 / 1e6, 6), places=6)
         for k in range(6):
             self.assertAlmostEqual(leg1[k] + leg2[k], (1400, 300, 7000, 350, 2, leg1[5] + leg2[5])[k], places=6)
-        total_cost = css._compute_cost_usd({}, 1400, 300, 350, 7000)
+        total_cost = usage_cost.compute_cost_usd({}, 1400, 300, 350, 7000)
         self.assertAlmostEqual(leg1[5] + leg2[5], total_cost, places=5)
 
     def test_single_leg_unchanged(self):
@@ -4401,7 +4402,7 @@ class TestResumedAgentPerLegDeltas(_IsolatedDbPathTestCase):
         self._stop(sid, aid)
         row = self._row(r1)
         self.assertEqual(row[:5], (1000, 200, 5000, 300, 1))
-        self.assertAlmostEqual(row[5], css._compute_cost_usd({}, 1000, 200, 300, 5000), places=5)
+        self.assertAlmostEqual(row[5], usage_cost.compute_cost_usd({}, 1000, 200, 300, 5000), places=5)
 
     def test_larger_prior_cumulative_value_clamps_to_zero(self):
         sid, aid = 'sess-clamp', 'aid-clamp'
@@ -4474,3 +4475,266 @@ class TestResumedAgentPerLegDeltas(_IsolatedDbPathTestCase):
         self._append_turn(tp, 400, 100, 2000, 50)
         self._stop(sid, aid)
         self.assertEqual(self._row(r2)[:5], (400, 100, 2000, 50, 1))
+
+    # -- usage is counted once per message.id (one JSONL line per content block) --
+
+    def _append_block(self, path, mid, i, o, cr, cc, model="claude-sonnet-5-5"):
+        msg = {"role": "assistant", "model": model,
+               "content": [{"type": "tool_use", "name": "Read", "input": {}}],
+               "usage": {"input_tokens": i, "output_tokens": o,
+                         "cache_read_input_tokens": cr,
+                         "cache_creation_input_tokens": cc}}
+        if mid is not None:
+            msg["id"] = mid
+        with open(path, 'a') as f:
+            f.write(json.dumps({"message": msg}) + "\n")
+
+    def _one_leg(self, tag, blocks, **kw):
+        sid, aid = 'sess-' + tag, 'aid-' + tag
+        tp = self._transcript(sid, aid)
+        rid = self._seed_row('security', sid, agent_id=aid)
+        for b in blocks:
+            self._append_block(tp, *b, **kw)
+        self._stop(sid, aid)
+        return self._row(rid)
+
+    def test_repeated_id_counts_once_and_tool_uses_counts_every_block(self):
+        row = self._one_leg('dup', [('m1', 100, 20, 500, 30)] * 3)
+        self.assertEqual(row[:5], (100, 20, 500, 30, 3))
+        self.assertAlmostEqual(row[5], usage_cost.compute_cost_usd(
+            {"cost_per_million_input": 3.0}, 100, 20, 30, 500), places=6)
+
+    def test_two_ids_sum(self):
+        row = self._one_leg('two', [('m1', 100, 20, 500, 30)] * 2 + [('m2', 10, 2, 50, 3)] * 2)
+        self.assertEqual(row[:5], (110, 22, 550, 33, 4))
+
+    def test_last_usage_wins_for_repeated_id(self):
+        row = self._one_leg('last', [('m1', 100, 1, 500, 30), ('m1', 100, 40, 500, 30)])
+        self.assertEqual(row[:4], (100, 40, 500, 30))
+
+    def test_lines_without_string_id_are_each_counted(self):
+        row = self._one_leg('noid', [(None, 100, 20, 500, 30), (None, 100, 20, 500, 30),
+                                     (7, 1, 1, 1, 1), ('', 1, 1, 1, 1)])
+        self.assertEqual(row[:4], (202, 42, 1002, 62))
+
+    def test_two_legs_with_repeated_ids_sum_to_deduped_total(self):
+        sid, aid = 'sess-legd', 'aid-legd'
+        tp = self._transcript(sid, aid)
+        r1 = self._seed_row('security', sid, agent_id=aid)
+        for _ in range(3):
+            self._append_block(tp, 'm1', 1000, 200, 5000, 300)
+        self._stop(sid, aid)
+        r2 = self._seed_row('security', sid, agent_id=aid)
+        for _ in range(2):
+            self._append_block(tp, 'm2', 400, 100, 2000, 50)
+        self._stop(sid, aid)
+        self.assertEqual(self._row(r1)[:5], (1000, 200, 5000, 300, 3))
+        self.assertEqual(self._row(r2)[:5], (400, 100, 2000, 50, 2))
+
+    def test_unlisted_model_is_priced_from_its_family(self):
+        cfg = os.path.join(os.environ['HOME'], '.claude', 'config')
+        self.assertTrue(os.environ['HOME'].startswith(self._tmpdir))
+        os.makedirs(cfg, exist_ok=True)
+        with open(os.path.join(cfg, 'model-pricing.json'), 'w') as f:
+            json.dump({"models": {
+                "_default": {"cost_per_million_input": 3.0, "cost_per_million_output": 15.0},
+                "claude-sonnet-5-6": {"cost_per_million_input": 2.0, "cost_per_million_output": 10.0}}}, f)
+        row = self._one_leg('fam', [('m1', 1000000, 0, 0, 0)], model="claude-sonnet-9-9")
+        self.assertEqual(row[5], 2.0)
+
+    # -- hostile / malformed usage values --
+
+    def _full_row(self, rid):
+        conn = sqlite3.connect(os.environ['CAST_DB_PATH'])
+        try:
+            return conn.execute(
+                "SELECT input_tokens, output_tokens, cache_read_input_tokens, "
+                "cache_creation_input_tokens, cost_usd, response, model "
+                "FROM agent_runs WHERE id=?", (rid,)).fetchone()
+        finally:
+            conn.close()
+
+    def test_bad_token_values_count_as_zero_and_row_is_still_enriched(self):
+        cases = {'string': '"12"', 'negative': '-5', 'bool': 'true',
+                 'big': str(2 ** 63), 'inf': '1e999', 'float': '7.0'}
+        for tag, raw in cases.items():
+            with self.subTest(tag):
+                sid, aid = 'sess-bad-' + tag, 'aid-bad-' + tag
+                tp = self._transcript(sid, aid)
+                rid = self._seed_row('security', sid, agent_id=aid)
+                self._append_block(tp, 'good', 100, 20, 500, 30)
+                usage = ', '.join('"%s": %s' % (k, raw) for k in (
+                    'input_tokens', 'output_tokens', 'cache_read_input_tokens',
+                    'cache_creation_input_tokens'))
+                with open(tp, 'a') as f:  # one bad line with an id, one without
+                    for mid in ('"id": "bad", ', ''):
+                        f.write('{"message": {%s"role": "assistant", "usage": {%s}}}\n' % (mid, usage))
+                self._stop(sid, aid)
+                row = self._full_row(rid)
+                self.assertEqual(row[:4], (100, 20, 500, 30))
+                self.assertIsNotNone(row[4])
+                self.assertEqual(row[5:], ('Status: DONE', 'claude-sonnet-5-5'))
+
+    def test_non_string_ids_are_counted_per_line(self):
+        row = self._one_leg('badid', [([1], 1, 1, 1, 1), ([1], 1, 1, 1, 1),
+                                      ({'a': 1}, 1, 1, 1, 1), (7, 1, 1, 1, 1), (7, 1, 1, 1, 1)])
+        self.assertEqual(row[:4], (5, 5, 5, 5))
+
+    def test_long_model_string_is_stored_capped(self):
+        sid, aid = 'sess-long', 'aid-long'
+        tp = self._transcript(sid, aid)
+        rid = self._seed_row('security', sid, agent_id=aid)
+        self._append_block(tp, 'm1', 1, 1, 1, 1, model='x' * 5000)
+        self._stop(sid, aid)
+        self.assertEqual(self._full_row(rid)[6], 'x' * 128)
+
+    def test_resume_after_inflated_first_leg_clamps_to_zero(self):
+        # Known limit: a leg stored before the dedupe is not corrected, so the
+        # next leg's delta over-subtracts and is clamped, never negative.
+        sid, aid = 'sess-infl', 'aid-infl'
+        tp = self._transcript(sid, aid)
+        old = self._seed_row('security', sid, agent_id=aid, status='DONE')
+        conn = sqlite3.connect(os.environ['CAST_DB_PATH'])
+        conn.execute("UPDATE agent_runs SET input_tokens=3000, output_tokens=600, "
+                     "cache_read_input_tokens=15000, cache_creation_input_tokens=900, "
+                     "tool_uses=3, cost_usd=1.0 WHERE id=?", (old,))
+        conn.commit()
+        conn.close()
+        rid = self._seed_row('security', sid, agent_id=aid)
+        for _ in range(3):
+            self._append_block(tp, 'm1', 1000, 200, 5000, 300)
+        self._append_block(tp, 'm2', 400, 100, 2000, 50)
+        self._stop(sid, aid)
+        self.assertEqual(self._row(rid), (0, 0, 0, 0, 1, 0.0))
+
+class TestPerResponsePricing(_IsolatedDbPathTestCase):
+    """Cost is summed per API response: long-prompt tiers and mid-run model changes."""
+
+    _AGENT_RUNS_SCHEMA = TestResumedAgentPerLegDeltas._AGENT_RUNS_SCHEMA
+    _ROUTING_EVENTS_SCHEMA = TestResumedAgentPerLegDeltas._ROUTING_EVENTS_SCHEMA
+    _seed_row = TestResumedAgentPerLegDeltas._seed_row
+    _make_ctx = TestResumedAgentPerLegDeltas._make_ctx
+    _transcript = TestResumedAgentPerLegDeltas._transcript
+    _append_block = TestResumedAgentPerLegDeltas._append_block
+    _one_leg = TestResumedAgentPerLegDeltas._one_leg
+    _stop = TestResumedAgentPerLegDeltas._stop
+    _row = TestResumedAgentPerLegDeltas._row
+    _full_row = TestResumedAgentPerLegDeltas._full_row
+    _COLS = TestResumedAgentPerLegDeltas._COLS
+
+    _HAIKU = 'claude-haiku-5-5'
+
+    def _write_pricing(self):
+        self.assertTrue(os.environ['HOME'].startswith(self._tmpdir))
+        cfg = os.path.join(os.environ['HOME'], '.claude', 'config')
+        os.makedirs(cfg, exist_ok=True)
+        shutil.copy(Path(__file__).parent.parent / 'config' / 'model-pricing.json', cfg)
+
+    def test_small_and_large_prompts_are_tiered_per_response(self):
+        self._write_pricing()
+        # Run total is far over 100K; only m3 (prompt 100,010) is billed at the tier.
+        row = self._one_leg('tier', [('m1', 60000, 1000, 0, 0),
+                                     ('m2', 40000, 1000, 50000, 10000),  # exactly 100,000
+                                     ('m3', 40010, 1000, 50000, 10000)], model=self._HAIKU)
+        base = (60000 * 0.1 + 1000 * 0.5
+                + 40000 * 0.1 + 1000 * 0.5 + 50000 * 0.01 + 10000 * 0.125)
+        tier = 40010 * 0.5 + 1000 * 2.5 + 50000 * 0.05 + 10000 * 0.625
+        self.assertEqual(row[:4], (140010, 3000, 100000, 20000))
+        self.assertAlmostEqual(row[5], (base + tier) / 1e6, places=6)
+
+    def test_two_models_are_priced_separately_and_first_model_is_stored(self):
+        self._write_pricing()
+        sid, aid = 'sess-2m', 'aid-2m'
+        tp = self._transcript(sid, aid)
+        rid = self._seed_row('security', sid, agent_id=aid)
+        self._append_block(tp, 'm1', 1000000, 0, 0, 0, model='claude-sonnet-5-6')
+        self._append_block(tp, 'm2', 0, 1000000, 0, 0, model='claude-opus-5-6')
+        self._append_block(tp, 'm3', 1000000, 0, 0, 0, model=None)  # -> first model
+        self._stop(sid, aid)
+        row = self._full_row(rid)
+        self.assertEqual((row[4], row[6]), (24.0, 'claude-sonnet-5-6'))
+
+    def test_two_legs_of_a_tiered_run_add_up(self):
+        self._write_pricing()
+        sid, aid = 'sess-tl', 'aid-tl'
+        tp = self._transcript(sid, aid)
+        r1 = self._seed_row('security', sid, agent_id=aid)
+        self._append_block(tp, 'm1', 50000, 1000, 0, 0, model=self._HAIKU)
+        self._stop(sid, aid)
+        r2 = self._seed_row('security', sid, agent_id=aid)
+        self._append_block(tp, 'm2', 200000, 1000, 0, 0, model=self._HAIKU)
+        self._stop(sid, aid)
+        self.assertAlmostEqual(self._row(r1)[5], (50000 * 0.1 + 1000 * 0.5) / 1e6, places=6)
+        self.assertAlmostEqual(self._row(r2)[5], (200000 * 0.5 + 1000 * 2.5) / 1e6, places=6)
+
+    def test_missing_pricing_file_uses_helper_defaults(self):
+        row = self._one_leg('nofile', [('m1', 200000, 1000, 0, 0)], model=self._HAIKU)
+        self.assertAlmostEqual(row[5], (200000 * 3 + 1000 * 15) / 1e6, places=6)
+
+    def test_module_load_failure_still_writes_tokens_model_and_response(self):
+        self._write_pricing()
+        sid, aid = 'sess-imp', 'aid-imp'
+        tp = self._transcript(sid, aid)
+        rid = self._seed_row('security', sid, agent_id=aid)
+        for _ in range(2):
+            self._append_block(tp, 'm1', 100, 20, 500, 30, model=self._HAIKU)
+        self._append_block(tp, None, 1, 1, 1, 1, model=self._HAIKU)
+        logged = []
+        with mock.patch.object(css, '_USAGE_COST_MOD', False), \
+                mock.patch.object(css, 'log_hook_failure', lambda *a: logged.append(a[0])):
+            self._stop(sid, aid)
+        self.assertEqual(self._full_row(rid),
+                         (101, 21, 501, 31, None, 'Status: DONE', self._HAIKU))
+        self.assertIn('cast-subagent-stop-hook:usage_cost_load', logged)
+
+    def test_loader_returns_none_when_import_fails(self):
+        with mock.patch.object(css, '_USAGE_COST_MOD', None), \
+                mock.patch('importlib.util.spec_from_file_location', side_effect=OSError('gone')):
+            self.assertIsNone(css._get_usage_cost_module())
+
+    def test_calculation_error_leaves_cost_null_and_logs(self):
+        sid, aid = 'sess-err', 'aid-err'
+        tp = self._transcript(sid, aid)
+        rid = self._seed_row('security', sid, agent_id=aid)
+        self._append_block(tp, 'm1', 100, 20, 500, 30)
+        logged = []
+        mod = css._get_usage_cost_module()
+        with mock.patch.object(mod.UsageAccumulator, 'cost_usd', side_effect=ValueError('boom')), \
+                mock.patch.object(css, 'log_hook_failure', lambda *a: logged.append(a[0])):
+            self._stop(sid, aid)
+        self.assertEqual(self._full_row(rid)[:5], (100, 20, 500, 30, None))
+        self.assertIn('cast-subagent-stop-hook:cost_exception', logged)
+
+    def test_non_object_json_lines_are_skipped(self):
+        sid, aid = 'sess-arr', 'aid-arr'
+        tp = self._transcript(sid, aid)
+        rid = self._seed_row('security', sid, agent_id=aid)
+        with open(tp, 'a') as f:
+            f.write('[1]\n"x"\n7\nnull\n')
+        self._append_block(tp, 'm1', 100, 20, 500, 30)
+        self._stop(sid, aid)
+        row = self._full_row(rid)
+        self.assertEqual(row[:4], (100, 20, 500, 30))
+        self.assertIsNotNone(row[4])
+
+    def _hostile_row(self, tag):
+        sid, aid = 'sess-' + tag, 'aid-' + tag
+        tp = self._transcript(sid, aid)
+        rid = self._seed_row('security', sid, agent_id=aid)
+        big = 2 ** 53 - 1
+        with open(tp, 'a') as f:
+            line = json.dumps({"message": {"model": "claude-\ud800", "usage": {
+                "input_tokens": big, "output_tokens": 1}}})
+            f.write((line + "\n") * 1100)
+        self._stop(sid, aid)
+        return self._full_row(rid)
+
+    def test_huge_totals_and_surrogate_model_still_enrich_the_row(self):
+        row = self._hostile_row('big')
+        self.assertEqual((row[0], row[1], row[6]), (2 ** 63 - 1, 1100, 'claude-?'))
+
+    def test_token_tally_fallback_clamps_and_cleans_too(self):
+        with mock.patch.object(css, '_USAGE_COST_MOD', False):
+            row = self._hostile_row('bigfb')
+        self.assertEqual((row[0], row[1], row[6]), (2 ** 63 - 1, 1100, 'claude-?'))
+
