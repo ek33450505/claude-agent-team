@@ -4,6 +4,8 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+## [10.13.0] — 2026-12-25
+
 ### Added
 - **The `/redraft` skill** redesigns or polishes one web page or component. It treats the live version as a rough draft: critique,
   working prototypes ranked by blind judges, your pick, then rounds with new critics. It starts only when you type it, and it asks
@@ -22,6 +24,9 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 - The `morning-briefing` agent definition no longer bypasses permission prompts; the optional scheduled job still does. The wording
   on task sizing and error routing changed.
 - `install.sh` deletes a retired hook script only after the settings merge, and only if `settings.json` no longer names it.
+- **Shorter always-loaded rules.** `working-conventions.md` went from 23,474 to 13,592 bytes; history and cost recipes moved to
+  `docs/operational-playbook.md`. The Python, shell and TypeScript rules now load only with matching files. Two rules changed
+  meaning: GitHub's required checks must pass before a merge, and the "hard-won core" is now defined.
 
 ### Removed
 - **Four hooks:** `cast-plan-resume-hook.sh` (SessionStart), `cast-task-created-hook.sh`, `cast-teammate-idle-hook.sh` and
