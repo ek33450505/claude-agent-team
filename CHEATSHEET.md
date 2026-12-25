@@ -65,7 +65,7 @@ Quick reference for the Claude Agent Specialist Team (CAST) framework.
 | git-activity | Scan project repos for yesterday's git activity | No |
 | merge | Git merge, rebase, conflict resolution, worktree cleanup | Yes |
 | orchestrate | Execute a CAST plan via the /orchestrate skill (main session dispatches sub-agents inline) | Yes |
-| plan | Write a structured plan with Agent Dispatch Manifest | Yes |
+| redraft | Redesign or polish one page or component in rounds with new critics (only when typed: `/redraft <page>`, `/redraft resume`) | Yes |
 
 ---
 

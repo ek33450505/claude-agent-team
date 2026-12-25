@@ -4,6 +4,12 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+### Added
+- **The `/redraft` skill** redesigns or polishes one web page or component. It treats the live version as a rough draft: critique,
+  working prototypes ranked by blind judges, your pick, then rounds with new critics. It starts only when you type it, and it asks
+  before every push, PR, merge and production change. `skills/redraft/shoot.mjs` takes the pictures with the project's own
+  Playwright. The later rounds, hardening and release steps have not been used on real work yet; the skill says so.
+
 ### Changed
 - **Egress notes appear only when a credential is involved.** Every plain `curl` and every MCP server missing from the policy
   used to add a warning to the session. Now only a credential file read, or a network command that names a credential file,
