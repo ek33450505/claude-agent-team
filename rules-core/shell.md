@@ -1,7 +1,10 @@
 ---
-globs:
+paths:
   - "**/*.sh"
+  - "**/*.bash"
   - "**/*.bats"
+  - "bin/**"
+  - ".githooks/**"
 ---
 
 # Shell Script Conventions

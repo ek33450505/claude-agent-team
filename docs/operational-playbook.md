@@ -3,8 +3,10 @@
 > Operational and recovery procedures moved off the always-on `working-conventions.md` surface
 > (v7.5 Phase 1, 2026-06-09). These apply in specific situations — multi-terminal work, worktree
 > recovery, branch grooming, pre-push CI checks, workflow closures — not every session.
-> The behavioral core (Planning, Code Quality, Testing, Commits, Context Management, Branch Naming,
-> Stat/Fact and Memory Verification) stays in `rules/working-conventions.md`.
+> The behavioral core (Planning, Inline tier, Code Quality, Review Gate, Dispatch-Prompt Contract, Agent
+> Turn Limits, Workflow Authoring, Irreversibility Interrupts, Testing, Commits, Context Management, Branch
+> Naming, Stat/Fact, Finding Past Work and Memory Verification) stays in `rules/working-conventions.md`.
+> The history and measurements behind those rules are here.
 
 ## Worktree Recovery
 
@@ -77,9 +79,60 @@ The pre-commit drift check runs the INSTALLED `check-plugin-drift.sh`, which run
 
 Never use `CAST_SKIP_PLUGIN_DRIFT` for this. A staged-generator exception was considered and dropped (2026-10-09) because it narrows the check.
 
+## Planning and Orchestration Cost
+
+- Most coding work has limited parallelizable components, so a single agent is usually better. Multi-agent orchestration costs roughly 15x the tokens; reserve the `planner` → `/orchestrate` chain for work that genuinely fans out.
+- Lighter planning leaves the `code-reviewer` gate in place: that is the Writer/Reviewer pattern.
+- Applying trivial work inline also avoids the dispatch-spawned failure modes (turn-cap truncation, the nested-agent review hop).
+
+## Review Gate: History
+
+- **Why the dispatching session runs it.** An in-process teammate that tries gets *"In-process teammates cannot spawn background agents."* It does not depend on depth and no retry helps; confirmed 4/4 on 2026-08-15. Check with `grep -l '^background: true' agents/core/*.md`.
+- **Why the diff is checked first.** A reviewer once returned *"APPROVED AS-IS, 15/15 passing"* for a change `grep` proved was never written.
+- **Why the files are hashed.** A reviewer silently reverted the file it reviewed: clean `DONE`, `completions/cast.bash` back at `HEAD`, caught only by `git status` before commit (2026-08-15). The READ-ONLY sentence and the before/after hash both held on re-test.
+- **Why concerns notes are read in full.** On 2026-08-15 three real defects surfaced only from implementers' concerns notes, while four `code-reviewer` passes over the same code found none. The reviewer reasons about the code; the implementer has just touched the data.
+- **Rounds (G7, 2026-10-11).** Round 2+ finds real defects at about the round-1 rate (~8–9%), so keep `code-reviewer` per unit and scope re-reviews to the delta.
+- **Security rounds.** On guard code later rounds found more (~25% against ~10% at round 1), because each fix opened a new hole. That is why rounds are not capped and why a new High caused by the previous fix means redesign.
+- **Suite before round 2.** The full python suite and the self-lints caught 2 failures that four reviews missed (2026-10-10).
+
+## Agent Turn Limits: Detail
+
+- Every CAST agent has a `maxTurns` frontmatter cap, enforced by Claude Code (`grep '^maxTurns' agents/core/*.md`; for example bash-specialist 30, frontend-writer and backend-writer 80). An agent that hits it returns the output it has, marked partial, with a hint to continue it via SendMessage. Its notification says "stopped at its N-turn limit". There is no Status/Handoff block, and its `agent_runs` row stays `running` with no response (probed 2026-12-23, Claude Code 2.1.356).
+- The cap is a runaway-loop guard. For large migrations or multi-file sweeps, split into smaller dispatches.
+
+## When an Agent Goes Quiet: Detail
+
+- Transport loss was observed 3 times in one session (2026-08-15): 2938, 3135 and 4151 characters of complete work the orchestrator never saw.
+- Only ~79% of `DONE` runs carry a response, and no non-DONE run carries one (measured 2026-08-15 over the rolling 30d window; re-measure, don't cite). `(no response recorded)` is the correct output for the rest.
+- Only ~1.5% of runs never end and `code-reviewer` averages 1.6 minutes. Misreading `running` as stalled once caused two agents to edit the same file. `tool_uses`, `branch` and `model` are written at completion, so they are empty mid-run by design.
+
+## Dispatch-Prompt Contract: History
+
+- **Zero-yield burn.** A bash-specialist read 8 files, wrote nothing and hit maxTurns: 95K tokens for no output. That was an authoring failure, not a cap failure. A skeleton written first leaves a salvageable artifact when a run is truncated. Agents enforce the other half (`cast-conventions` → Truncation Prevention: artifact-first and read-before-write refusal).
+- **Unscoped commit (LF-5, 2026-07-01).** An unscoped dispatch swept `docs/decision-log.md` into an unrelated commit.
+- **Whole-tree review (LF-9, 2026-07-01).** A reviewer shown the whole tree false-BLOCKs on other units' legitimate work.
+- **Commit without a `task_id`.** It logs an expected "no approval record" WARN, which is informational.
+- **Named dispatches.** Claude Code's docs say `name` is *"the value hooks receive as `agent_type`"*, and no key carries `subagent_type`, so `name: "fix-advisory"` lands in `agent_runs` / `agent_protocol_violations` unattributable (2026-08-14: 59 such violations in 7d buried the ~10 real ones).
+- **Small mechanical tier.** Without the no-subagents clause, an agent burned its entire turn budget spawning a reviewer to approve a step it had never written to disk. Adding the clause fixed it at once.
+- **test-runner isolation.** `test-runner`'s suite-timeout/kill path can reap co-scheduled sibling processes; a co-scheduled `code-reviewer` was killed this way on 2026-06-14.
+
+## Workflow Stage Models and Cost Figures
+
+- `agentType` supplies the roster agent's prompt, not its frontmatter model, so the roster's haiku assignments are discarded unless each stage pins its own. Built-in agents have no frontmatter at all, so an unpinned dispatch runs on the session model; a search agent on opus is pure waste. Never let a mechanical fan-out inherit opus. The `label` lets the record measure before and after.
+- Enforced for repo workflows by `scripts/cast-lint-workflow-stage-models.py` (Self-Lints) and, since 2026-10-03, at runtime by the PreToolUse dispatcher, for inline `script` or `scriptPath`. Saved workflows run by `name` are not linted, and a `model:` passed via a variable or spread is denied, so use the opt-out there.
+- **Measure, don't remember.** `com.cast.db-prune` prunes on `CAST_DB_PRUNE_DAYS` (default 90; OTLP tables 7), so the retained span is whatever survives that, not the window itself. A cited share is meaningless without the span it covers, and any figure written in a rule goes stale. Run `just -g window` first (it prints the real span), then `just -g cost`, `just -g model-mix`, `just -g cost-weekly`, `just -g model-drift`. Recipes live in `~/.config/just/justfile`.
+- `/usage` and `/cost` feed the monthly cost re-evaluation.
+
+## Memory Verification: History
+
+- 2026-05-05: a 3-week-old auto-memory said `SessionStart read hook added 2026-04-26`, but the hook had never been wired. The intent was recorded; the wiring step never happened.
+
+## Testing: Why Fixes Are Batched
+
+- Test failures are fixed in batches before a version release because unrelated gate failures otherwise stall merges.
+
 ## Workflow Closures (Phase 5b)
 
 - **Auto mode:** `defaultMode: "auto"` is set but has a session-start bug — use `--permission-mode auto` until upstream fixes it.
 - **Routines:** Prefer `/schedule` over local cron for scheduled CAST jobs.
-- **Forked subagents:** Use `scripts/cast-managed-agent.sh <agent> <prompt> --fork` to spawn agents on Anthropic infrastructure with `CLAUDE_CODE_FORK_SUBAGENT=1` set. Opt-in only (see `rules/managed-agents.md`); once opted in, use it instead of worktrees for parallel work — Managed Agents isolate execution on cloud infrastructure, eliminating filesystem contention. Cannot spawn sub-subagents — no nested orchestration.
 - **Task Budgets:** Opus 4.7 API beta only — no Claude Code surface yet; revisit when GA.

@@ -1,5 +1,5 @@
 ---
-globs:
+paths:
   - "**/*.ts"
   - "**/*.tsx"
 ---
@@ -17,3 +17,4 @@ globs:
 - Import order: React, third-party, local modules, types (enforce with ESLint)
 - Prefer `interface` over `type` for object shapes that may be extended
 - Use `satisfies` operator for type-safe config objects
+- UI work: load the `typescript-conventions` skill for the accessibility checklist and apply it on the first pass, never as a later sweep. Dispatch `frontend-qa` for an a11y review before commit on UI-heavy changes

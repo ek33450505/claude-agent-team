@@ -554,6 +554,56 @@ print('Status: DONE')
 }
 
 # ---------------------------------------------------------------------------
+# Live dispatch and the live judge were retired in v10.13.0.
+# ---------------------------------------------------------------------------
+
+@test "run: without --output-file refuses with exit 2 and writes no eval_runs row" {
+  unset ANTHROPIC_API_KEY
+
+  run python3 "$RUNNER" run commit-missing-status-block
+
+  assert_failure 2
+  assert_output --partial "retired in v10.13.0"
+  assert_output --partial "--output-file <path>"
+  assert_equal "$(sqlite3 "$CAST_DB_PATH" 'SELECT COUNT(*) FROM eval_runs;')" "0"
+}
+
+@test "llm_judge: no CAST_EVAL_JUDGE_CMD is neither pass nor fail" {
+  _setup_judge_eval_dir "unused"
+  unset CAST_EVAL_JUDGE_CMD ANTHROPIC_API_KEY
+
+  local fixture="$HOME/fixture_judge.txt"
+  printf 'some output\n' > "$fixture"
+
+  run python3 "$RUNNER" run judge-quality-test --output-file "$fixture"
+
+  assert_failure 2
+  assert_output --partial "no live judge is available (set CAST_EVAL_JUDGE_CMD)"
+  assert_equal "$(sqlite3 "$CAST_DB_PATH" "SELECT COUNT(*) FROM eval_runs WHERE status IN ('pass','fail');")" "0"
+}
+
+@test "llm_judge: on_error skip is reported as skipped, not counted as passed" {
+  _setup_judge_eval_dir "unused"
+  unset CAST_EVAL_JUDGE_CMD ANTHROPIC_API_KEY
+  sed 's/on_error: error/on_error: skip/' "$CAST_EVAL_DIR/judge-quality-test.yaml" > "$CAST_EVAL_DIR/judge.tmp"
+  mv "$CAST_EVAL_DIR/judge.tmp" "$CAST_EVAL_DIR/judge-quality-test.yaml"
+  # The summary line prints only for multi-case runs: add one case that passes.
+  local judge_dir="$CAST_EVAL_DIR"
+  _setup_passatk_eval_dir
+  cp "$CAST_EVAL_DIR/passatk-test.yaml" "$judge_dir/"
+  export CAST_EVAL_DIR="$judge_dir"
+
+  local fixture="$HOME/fixture_judge.txt"
+  printf 'PASS_MARKER is here\n' > "$fixture"
+
+  # "--" is needed: argparse rejects a bare --all as an unknown option.
+  run python3 "$RUNNER" run --output-file "$fixture" -- --all
+
+  assert_success
+  assert_line "1/2 passed, 1 skipped"
+}
+
+# ---------------------------------------------------------------------------
 # 15. pass@k=3: all pass → pass_at_k=1.0, 3 attempt rows in eval_runs
 # Uses a grader that always passes (PASS_MARKER present in fixture).
 # ---------------------------------------------------------------------------
@@ -737,6 +787,16 @@ print('Status: DONE')
 
   # Clean up the recording file created by this test
   find "$REPO_DIR/evals/recordings" -name "commit-missing-status-block-*.txt" -delete 2>/dev/null || true
+}
+
+@test "eval record: no --output-file exits 2, writes no row and no recording" {
+  export CAST_REPO_DIR="$HOME/record_repo"
+
+  run python3 "$RUNNER" record commit-missing-status-block
+
+  assert_failure 2
+  assert_equal "$(sqlite3 "$CAST_DB_PATH" 'SELECT COUNT(*) FROM eval_runs;')" "0"
+  assert_equal "$(find "$CAST_REPO_DIR" -type f | wc -l | tr -d ' ')" "0"
 }
 
 # ---------------------------------------------------------------------------

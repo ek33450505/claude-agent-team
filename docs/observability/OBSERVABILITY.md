@@ -30,12 +30,11 @@ open /Applications/Cast\ Desktop.app
 
 ## Hook Event Coverage
 
-TaskCreated and WorktreeCreate are production-hardened hooks capturing background-task and worktree lifecycle. All responses validate against JSON schemas in `schemas/`.
+WorktreeCreate is a production-hardened hook capturing worktree lifecycle. All responses validate against JSON schemas in `schemas/`.
 
 | Event | Hook Script | What It Does |
 |---|---|---|
 | `SessionStart` | `cast-session-start-hook.sh` | Opens session row in cast.db |
-| `TaskCreated` | `cast-task-created-hook.sh` | Logs task assignment; updates teammate_runs table |
 | `WorktreeCreate` | `cast-worktree-create-hook.sh` | Creates isolated worktree; seeds agent identity preamble |
 | `PreToolUse:Bash` | `pre-tool-guard.sh` | Hard-blocks `git commit` / `git push` (exit 2) |
 | `PostToolUse:Write\|Edit` | `post-tool-hook.sh` | Logs file modifications; emits HTTP event to dashboard |
@@ -57,7 +56,7 @@ TaskCreated and WorktreeCreate are production-hardened hooks capturing backgroun
 | `swarm_sessions` | Swarm metadata: team_name, started_at, status, merge_strategy |
 | `teammate_runs` | Per-agent task tracking: swarm_id, agent_role, status, token counts |
 
-> Note: `swarm_sessions` and `teammate_runs` are dormant — the /swarm writers were retired in v9; retained as historical schema record (zero rows is correct). `teammate_messages` and `stream_events` were retired and removed from canonical schema in v9 Phase C (U7a).
+> Note: `swarm_sessions` and `teammate_runs` have no writer — the /swarm writers were retired in v9 and the Agent Teams hooks in v10.13.0; retained as historical record (old rows are kept). `teammate_messages` and `stream_events` were retired and removed from canonical schema in v9 Phase C (U7a).
 
 **Existing tables:**
 | Table | Contents |
@@ -150,7 +149,7 @@ CAST uses two complementary observability layers that serve different purposes:
 | `routing_events` | Prompt-to-agent routing decisions, matched route, confidence | None |
 | `quality_gates` | Gate evaluations, pass/fail per unit | None |
 | `dispatch_decisions` | Agent selection rationale, batch context | None |
-| `swarm_sessions` | Multi-agent swarm metadata (dormant — writers retired v9) | None |
+| `swarm_sessions` | Multi-agent swarm metadata (no writer — retired v10.13.0) | None |
 | `ack_events` | Escape-hatch acknowledgments — which guard was overridden, and why (v10, migration 034) | None |
 | `agent_truncations` | Context-limit truncation events | None |
 | `injection_log` | Memory and context injection audit trail | None |

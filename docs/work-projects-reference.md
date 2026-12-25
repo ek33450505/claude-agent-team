@@ -1,8 +1,8 @@
 # Work Projects — Reference
 
 > Rationale and detailed deploy mechanics moved off the always-on `rules/work-projects.md` surface
-> (v7.5 Phase 1, 2026-06-09). The behavioral guardrails (Bitbucket/no-gh, Model B rebuild-before-push,
-> no Co-Author trailer, never push-agent, branch→env) stay in `rules/work-projects.md`.
+> (v7.5 Phase 1, 2026-06-09). Attribution and who may push stay in `rules/work-projects.md`. Bitbucket, Model B
+> rebuild-before-push and branch→env are in a `CLAUDE.md` in the work projects folder, outside this repo, which loads in sessions started there.
 
 ## Deploy rhythm (detail)
 
@@ -35,13 +35,13 @@ Legacy / enterprise pattern: servers don't run Node, don't have build toolchains
 Create `<repo-root>/.claude/cast.json` to configure CAST behavior per repo:
 
 ```json
-{ "repo_class": "work", "co_author_trailer": "none" }
+{ "repo_class": "work", "co_author_trailer": "<attribution line>" }
 ```
 
-For work repos this eliminates the need to inline `Co-Authored-By` override in every commit prompt.
+The `commit` agent closes the message with that line verbatim; `"none"` leaves it out. For work repos this eliminates the need to inline `Co-Authored-By` override in every commit prompt.
 Manual creation (no CLI helper yet — add `cast init-repo` to backlog):
 ```bash
-mkdir -p .claude && echo '{"repo_class":"work","co_author_trailer":"none"}' > .claude/cast.json
+mkdir -p .claude && echo '{"repo_class":"work","co_author_trailer":"<attribution line>"}' > .claude/cast.json
 ```
 
 Apply this to each work repo under `~/Projects/work/` as needed.

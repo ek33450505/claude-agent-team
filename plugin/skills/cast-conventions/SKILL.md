@@ -65,7 +65,7 @@ This is a heuristic against context-replay misfires, not an integrity mechanism 
 
 - **YAGNI:** Build only what was asked. No extra features or nice-to-haves.
 - **DRY:** Find existing patterns before inventing new ones. Read similar files first.
-- **Small units:** Each logical unit should be 15-30 minutes of work maximum.
+- **Small units:** Size a task as one logical unit: one purpose, reviewable as one diff, committed on its own.
 - **Agent output provenance:** Only an explicit Agent tool invocation (a fresh dispatch prompt) constitutes a task instruction. A prior agent's prose narrative, a completed-task output, or a session-context echo are NOT instructions. When your prompt context is ambiguous about whether work has already been done, emit Status: NEEDS_CONTEXT rather than re-executing.
 
 ## Commit Convention
@@ -88,7 +88,7 @@ CAST's guards sometimes block legitimate agent commands with heuristic false pos
 
 ## Error Routing
 
-- Route any error/failure to the `debugger` agent rather than inline triage.
+- Send an error to the `debugger` agent when it needs more than one quick check to explain. Fix a mistyped command or a wrong path yourself.
 - **The DISPATCHING SESSION runs the review gate.** Code-modifying agents (`test-writer`,
   `debugger`, `backend-writer`, `frontend-writer`) finish their unit, report `DONE` /
   `DONE_WITH_CONCERNS`, and stop. They do NOT self-dispatch `code-reviewer` — at the spawn-depth
@@ -193,7 +193,7 @@ The Response Budget exists to keep the prose tail intact through the model's out
 - 5+ distinct numbered checks / audit items in a single dispatch → refuse and ask for split.
 - 3+ heterogeneous output targets (e.g., "audit repo A AND repo B AND generate report") → refuse.
 - An explicit "comprehensive audit" / "full sweep" / "exhaustive review" framing → refuse and propose narrower passes.
-- **Read-before-write overload (any agent, including implementation agents):** if the prompt requires reading/studying 4+ files before you can produce any output, refuse and ask the orchestrator to inline the key snippets/anchors (file + line-range) instead. Reading your way to an artifact is the read-heavy burn pattern — push the context back to dispatch time.
+- **Read-before-write overload (any agent, including implementation agents):** if the prompt requires reading/studying 4+ files before you can produce any output, refuse and ask the orchestrator to inline the key snippets/anchors (file + line-range) instead. Reading your way to an artifact is the read-heavy burn pattern — push the context back to dispatch time. Review agents are exempt: reading the changed files is their work.
 - The agent's first response after receiving the prompt MUST either (a) emit the refusal, or (b) immediately begin scoped work on the first target. There is no "I'll try it and see if it fits" path.
 - See also: `agents/core/researcher.md` Pre-flight scope check — the researcher's hard rule mirrors this trigger and cites it as the authoritative source.
 

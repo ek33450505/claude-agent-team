@@ -61,7 +61,7 @@ run_install_personal() {
   [ -d "$HOME/.claude/skills/briefing-writer" ]
   [ -d "$HOME/.claude/skills/git-activity" ]
   [ -d "$HOME/.claude/skills/merge" ]
-  [ -d "$HOME/.claude/skills/plan" ]
+  [ -d "$HOME/.claude/skills/orchestrate" ]
 }
 
 @test "Install: retired commands/skills are absent and /cast-doctor replaces /doctor" {
@@ -70,7 +70,7 @@ run_install_personal() {
   for c in doctor feature secure test laconic merge orchestrate plan; do
     echo stale > "$HOME/.claude/commands/$c.md"
   done
-  for s in careful-mode freeze-mode wizard ship; do
+  for s in careful-mode freeze-mode wizard ship plan; do
     mkdir -p "$HOME/.claude/skills/$s"
     echo stale > "$HOME/.claude/skills/$s/SKILL.md"
   done
@@ -79,11 +79,11 @@ run_install_personal() {
   for c in doctor feature secure test laconic merge orchestrate plan; do
     [ ! -e "$HOME/.claude/commands/$c.md" ]
   done
-  for s in careful-mode freeze-mode wizard ship; do
+  for s in careful-mode freeze-mode wizard ship plan; do
     [ ! -e "$HOME/.claude/skills/$s" ]
   done
   [ -f "$HOME/.claude/commands/cast-doctor.md" ]
-  for s in laconic merge orchestrate plan; do
+  for s in laconic merge orchestrate; do
     [ -f "$HOME/.claude/skills/$s/SKILL.md" ]
   done
 }
@@ -1068,6 +1068,185 @@ STUBEOF
     echo "FAIL: reinstalled 12-ask.json differs from repo source" >&2
     return 1
   fi
+}
+
+RETIRED_SCRIPTS="cast-plan-resume-hook.sh cast-task-created-hook.sh cast-teammate-idle-hook.sh cast-task-completed-hook.sh"
+
+# Plant the scripts an older install would have left behind.
+plant_retired_scripts() {
+  local s
+  for s in $RETIRED_SCRIPTS; do
+    printf '#!/bin/bash\nexit 0\n' > "$HOME/.claude/scripts/$s"
+  done
+}
+
+@test "Install: retired 40-hooks-tasks.json fragment is backed up and removed; personal fragment untouched" {
+  run_install
+
+  local frag_dir="$HOME/.claude/managed-settings.d"
+  local old="$frag_dir/40-hooks-tasks.json"
+  local personal="$frag_dir/90-personal-defaults.json"
+  printf '%s\n' '{"hooks":{"TaskCreated":[{"hooks":[{"type":"command","command":"bash ~/.claude/scripts/cast-task-created-hook.sh"}]}],"TeammateIdle":[{"hooks":[{"type":"command","command":"bash ~/.claude/scripts/cast-teammate-idle-hook.sh"}]}],"TaskCompleted":[{"hooks":[{"type":"command","command":"bash ~/.claude/scripts/cast-task-completed-hook.sh"}]}]}}' > "$old"
+  printf '%s\n' '{"env":{"CAST_PERSONAL_MARKER":"1"}}' > "$personal"
+  cp "$personal" "$HOME/personal.orig"
+  plant_retired_scripts
+
+  run run_install
+  assert_success
+  assert_output --partial "Removed retired fragment: managed-settings.d/40-hooks-tasks.json"
+
+  [ ! -e "$old" ] || { echo "FAIL: retired fragment still present" >&2; return 1; }
+
+  local s
+  for s in $RETIRED_SCRIPTS; do
+    [ ! -e "$HOME/.claude/scripts/$s" ] || { echo "FAIL: retired script $s still present" >&2; return 1; }
+  done
+
+  local bak
+  bak="$(ls "$HOME"/.claude/backups/*/managed-settings.d/40-hooks-tasks.json 2>/dev/null | head -1)"
+  [ -n "$bak" ] || { echo "FAIL: no backup of retired fragment" >&2; return 1; }
+  grep -q 'cast-task-created-hook.sh' "$bak"
+
+  cmp -s "$HOME/personal.orig" "$personal" || { echo "FAIL: personal fragment changed" >&2; return 1; }
+
+  run python3 -I -c "
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d.get('env', {}).get('CAST_PERSONAL_MARKER') == '1', 'personal fragment not merged'
+left = {'TaskCreated', 'TeammateIdle', 'TaskCompleted'} & set(d.get('hooks', {}))
+assert not left, left
+" "$HOME/.claude/settings.json"
+  assert_success
+}
+
+@test "Install: the retired managed-agents shim is removed from an existing install" {
+  run_install
+  printf '#!/bin/bash\nexit 0\n' > "$HOME/.claude/scripts/cast-managed-agent.sh"
+
+  run run_install
+  assert_success
+  [ ! -e "$HOME/.claude/scripts/cast-managed-agent.sh" ] || { echo "FAIL: retired shim still present" >&2; return 1; }
+}
+
+@test "Install: a retired script still mentioned in settings.json is kept with a warning" {
+  run_install
+  plant_retired_scripts
+  printf '%s\n' '{"hooks":{"TaskCreated":[{"hooks":[{"type":"command","command":"bash ~/.claude/scripts/cast-task-created-hook.sh"}]}]}}' \
+    > "$HOME/.claude/managed-settings.d/90-personal-defaults.json"
+
+  run run_install
+  assert_success
+  assert_output --partial "Kept retired script cast-task-created-hook.sh"
+
+  [ -f "$HOME/.claude/scripts/cast-task-created-hook.sh" ] || { echo "FAIL: wired script deleted" >&2; return 1; }
+  local s
+  for s in cast-plan-resume-hook.sh cast-teammate-idle-hook.sh cast-task-completed-hook.sh; do
+    [ ! -e "$HOME/.claude/scripts/$s" ] || { echo "FAIL: unwired script $s still present" >&2; return 1; }
+  done
+}
+
+@test "Install: dangling link at the retired fragment path is removed and the merge succeeds" {
+  run_install
+  local old="$HOME/.claude/managed-settings.d/40-hooks-tasks.json"
+  ln -s "$HOME/no-such-target.json" "$old"
+
+  run run_install
+  assert_success
+  assert_output --partial "Removed dangling link: managed-settings.d/40-hooks-tasks.json"
+  assert_output --partial "Settings merged from fragments"
+  [ ! -L "$old" ] || { echo "FAIL: dangling link still present" >&2; return 1; }
+}
+
+@test "Install: linked retired fragment is backed up and unlinked; link target untouched" {
+  run_install
+  local old="$HOME/.claude/managed-settings.d/40-hooks-tasks.json"
+  local target="$HOME/linked-fragment.json"
+  printf '%s\n' '{"env":{"CAST_LINK_MARKER":"1"}}' > "$target"
+  cp "$target" "$HOME/linked.orig"
+  ln -s "$target" "$old"
+
+  run run_install
+  assert_success
+  [ ! -L "$old" ] || { echo "FAIL: link still present" >&2; return 1; }
+  cmp -s "$HOME/linked.orig" "$target" || { echo "FAIL: link target changed" >&2; return 1; }
+  local bak
+  bak="$(ls "$HOME"/.claude/backups/*/managed-settings.d/40-hooks-tasks.json 2>/dev/null | head -1)"
+  [ -n "$bak" ] || { echo "FAIL: no backup of linked fragment" >&2; return 1; }
+  cmp -s "$HOME/linked.orig" "$bak"
+}
+
+@test "Install: a cast.db init failure leaves retired scripts in place" {
+  run_install
+  plant_retired_scripts
+  local blocker="$HOME/blocker"
+  : > "$blocker"
+
+  run env CAST_DB_PATH="$blocker/cast.db" CAST_INSTALL_FORCE=1 bash "$REPO_DIR/install.sh"
+  assert_failure
+  assert_output --partial "cast.db initialization failed"
+  local s
+  for s in $RETIRED_SCRIPTS; do
+    [ -f "$HOME/.claude/scripts/$s" ] || { echo "FAIL: $s deleted before the abort" >&2; return 1; }
+  done
+}
+
+# Runs install.sh's retired-script loop on its own, against a temp CLAUDE_DIR: a full install
+# regenerates settings.json first, so these settings states cannot be reached through it.
+run_retired_loop() {
+  local harness="$HOME/retired-loop.sh"
+  sed -n '/^# Hook scripts retired in v10\.13\.0/,/^done$/p' "$REPO_DIR/install.sh" > "$HOME/retired-loop.body"
+  grep -q '^for retired_script in ' "$HOME/retired-loop.body" || { echo "extraction empty" >&2; return 1; }
+  grep -q '^done$' "$HOME/retired-loop.body" || { echo "extraction unterminated" >&2; return 1; }
+  {
+    echo 'set -euo pipefail'
+    echo 'warn() { printf "%s\n" "$*"; }'
+    cat "$HOME/retired-loop.body"
+  } > "$harness"
+  CLAUDE_DIR="$HOME/.claude" /bin/bash "$harness" 2>&1
+}
+
+@test "Install: retired-script loop keeps a script when settings.json is a dangling link" {
+  mkdir -p "$HOME/.claude/scripts"
+  plant_retired_scripts
+  ln -s "$HOME/no-such-settings.json" "$HOME/.claude/settings.json"
+
+  run run_retired_loop
+  assert_success
+  local s
+  for s in $RETIRED_SCRIPTS; do
+    assert_output --partial "Kept retired script $s"
+    [ -f "$HOME/.claude/scripts/$s" ] || { echo "FAIL: $s deleted" >&2; return 1; }
+  done
+}
+
+@test "Install: retired-script loop deletes the scripts when there is no settings.json" {
+  mkdir -p "$HOME/.claude/scripts"
+  plant_retired_scripts
+
+  run run_retired_loop
+  assert_success
+  refute_output --partial "Kept retired script"
+  local s
+  for s in $RETIRED_SCRIPTS; do
+    [ ! -e "$HOME/.claude/scripts/$s" ] || { echo "FAIL: $s still present" >&2; return 1; }
+  done
+}
+
+@test "Install: retired-script loop keeps a script when settings.json is unreadable" {
+  [ "$(id -u)" -ne 0 ] || skip "root can read a mode-000 file"
+  mkdir -p "$HOME/.claude/scripts"
+  plant_retired_scripts
+  printf '{}\n' > "$HOME/.claude/settings.json"
+  chmod 000 "$HOME/.claude/settings.json"
+
+  run run_retired_loop
+  chmod 600 "$HOME/.claude/settings.json"
+  assert_success
+  local s
+  for s in $RETIRED_SCRIPTS; do
+    assert_output --partial "Kept retired script $s"
+    [ -f "$HOME/.claude/scripts/$s" ] || { echo "FAIL: $s deleted" >&2; return 1; }
+  done
 }
 
 # Shared body for the "CAST-owned enforcement fragment is replaced on reinstall" tests.

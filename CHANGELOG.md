@@ -4,6 +4,44 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+## [10.13.0] — 2026-12-25
+
+### Added
+- **The `/redraft` skill** redesigns or polishes one web page or component. It treats the live version as a rough draft: critique,
+  working prototypes ranked by blind judges, your pick, then rounds with new critics. It starts only when you type it, and it asks
+  before every push, PR, merge and production change. `skills/redraft/shoot.mjs` takes the pictures with the project's own
+  Playwright. The later rounds, hardening and release steps have not been used on real work yet; the skill says so.
+
+### Changed
+- **Egress notes appear only when a credential is involved.** Every plain `curl` and every MCP server missing from the policy
+  used to add a warning to the session. Now only a credential file read, or a network command that names a credential file,
+  does. The egress ledger still records the calls it recorded before, except a `Read` whose path is over 4096 characters.
+- **`cast ask` finds archived handoffs.** The indexer also reads `resume-prompts/archive/<folder>/*.md`. When a handoff was
+  moved, its old entry goes only if a file on disk holds exactly the same text. Re-indexing a file no longer touches the
+  entries of another file whose name starts with the same path and a `#`.
+- A gate agent that is cut off is resumed, and a cut-off reviewer is then split into smaller reviews. It is never replaced by
+  a checklist. `researcher` and reviewers refuse fewer valid requests.
+- The `morning-briefing` agent definition no longer bypasses permission prompts; the optional scheduled job still does. The wording
+  on task sizing and error routing changed.
+- `install.sh` deletes a retired hook script only after the settings merge, and only if `settings.json` no longer names it.
+- **Shorter always-loaded rules.** `working-conventions.md` went from 23,474 to 13,592 bytes; history and cost recipes moved to
+  `docs/operational-playbook.md`. The Python, shell and TypeScript rules now load only with matching files. Two rules changed
+  meaning: GitHub's required checks must pass before a merge, and the "hard-won core" is now defined.
+
+### Removed
+- **Four hooks:** `cast-plan-resume-hook.sh` (SessionStart), `cast-task-created-hook.sh`, `cast-teammate-idle-hook.sh` and
+  `cast-task-completed-hook.sh`. `teammate_runs` and `swarm_sessions` get no new rows. No table or row was dropped.
+- 27 Neon tool names from the ask list. Wildcards in the same list already cover each one, so the prompts stay the same.
+- **The managed-agents shim** (`cast-managed-agent.sh`) and the `cast dispatch` command. `cast dispatch` now exits 2 and
+  says what to use. `cast eval run` and `cast eval record` now need `--output-file`. LLM judge graders need
+  `CAST_EVAL_JUDGE_CMD`; without it they count as skipped or as an error, never as passed or failed.
+  The `managed_agent_invocations` table and its rows are kept.
+- **The automatic "auto-rule" memories.** `cast-memory-escalation.sh` counted words in code reviews at session end; its notes were never retrieved.
+- Two dead settings: the `CAST_ORCHESTRATE_ACTIVE` switch in the post-tool hook, which nothing set, and
+  `CLAUDE_CODE_SCRIPT_CAPS=100`, which limited nothing. The config-change guard still flags a project that sets the latter.
+- **The `/plan` skill.** Claude Code has its own `/plan`, which enters plan mode. For large multi-agent work, use the
+  `planner` agent and `/orchestrate`. The installer deletes `~/.claude/skills/plan`, after backing up the skills folder.
+
 ## [10.12.0] — 2026-12-24
 
 ### Changed

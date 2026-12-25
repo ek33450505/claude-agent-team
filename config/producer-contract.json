@@ -44,7 +44,7 @@
     },
     {
       "table": "agent_memories",
-      "writers": ["cast-memory-write.sh", "cast-memory-router.py:465", "cast-session-end.sh:435", "cast-memory-facts-write.py"],
+      "writers": ["cast-memory-write.sh", "cast-memory-router.py:465", "cast-session-end.sh:428", "cast-memory-facts-write.py"],
       "cadence": "per_event",
       "status": "live"
     },
@@ -74,7 +74,7 @@
     },
     {
       "table": "file_writes",
-      "writers": ["cast-post-tool.py:755"],
+      "writers": ["cast-post-tool.py:741"],
       "cadence": "per_tool_call",
       "status": "live",
       "notes": "run_id attributable from 2026-07-03"
@@ -105,21 +105,21 @@
     },
     {
       "table": "swarm_sessions",
-      "writers": ["cast-teammate-idle-hook.sh:88", "cast-task-completed-hook.sh:88"],
-      "cadence": "per_event",
-      "status": "live",
-      "notes": "closer: cast-session-end.sh; reaper: cast-abandon-stale-runs.py; closer added 2026-07-03"
+      "writers": [],
+      "cadence": "none",
+      "status": "dead_writer_retired",
+      "notes": "writers retired v10.13.0 (TeammateIdle/TaskCompleted hooks); old rows kept; closer: cast-session-end.sh; reaper: cast-abandon-stale-runs.py"
     },
     {
       "table": "teammate_runs",
-      "writers": ["cast-teammate-idle-hook.sh", "cast-task-completed-hook.sh"],
-      "cadence": "per_event",
-      "status": "live",
-      "notes": "TeammateIdle keyed by name from 2026-07-03"
+      "writers": [],
+      "cadence": "none",
+      "status": "dead_writer_retired",
+      "notes": "writers retired v10.13.0 (TeammateIdle/TaskCompleted hooks); old rows kept"
     },
     {
       "table": "task_queue",
-      "writers": ["cast-queue-add.sh:168", "cast-task-created-hook.sh:95"],
+      "writers": ["cast-queue-add.sh:168"],
       "cadence": "per_event",
       "status": "live",
       "notes": "write-only by design; consumer removed v9 I9"
@@ -177,13 +177,13 @@
     },
     {
       "table": "eval_runs",
-      "writers": ["cast-eval-runner.py:614"],
+      "writers": ["cast-eval-runner.py:594"],
       "cadence": "on_demand",
       "status": "live"
     },
     {
       "table": "budgets",
-      "writers": ["bin/cast:1613"],
+      "writers": ["bin/cast:1505"],
       "cadence": "on_demand",
       "status": "live"
     },
@@ -203,7 +203,7 @@
     },
     {
       "table": "record_embed",
-      "writers": ["cast-ask-index.py:733 (--embed)"],
+      "writers": ["cast-ask-index.py:851 (--embed)"],
       "cadence": "daily",
       "status": "live",
       "notes": "live from 2026-07-03 (maintenance step)"
@@ -236,9 +236,10 @@
     },
     {
       "table": "managed_agent_invocations",
-      "writers": ["cast-managed-agent.sh:138"],
-      "cadence": "on_demand",
-      "status": "dormant"
+      "writers": [],
+      "cadence": "none",
+      "status": "dead_writer_retired",
+      "notes": "writer retired v10.13.0 (managed-agents shim); table kept"
     },
     {
       "table": "routines",

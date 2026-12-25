@@ -2,7 +2,7 @@
 # cast-db-init.sh — CAST SQLite State Foundation
 # Creates ~/.claude/cast.db with core tables + (dormant) swarm observability tables:
 #   sessions, agent_runs, routing_events, agent_memories
-#   swarm_sessions, teammate_runs  (writers: /swarm retired v9; experimental native Agent Teams hooks re-populate these when CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 — dormant otherwise)
+#   swarm_sessions, teammate_runs  (no writer: /swarm retired v9, Agent Teams hooks retired v10.13.0; historical rows kept)
 #   teammate_messages, stream_events: retired v9 Phase C (U7a) — removed from canonical; physical DROP from live DB = migration 025
 #   otel_metrics, otel_events  (writer: cast-otel-collector.py; native OTLP feed, opt-in OFF by default)
 #   record_fts (FTS5 full-text index over the whole record; writer: cast-ask-index — v9 A3)
@@ -596,7 +596,7 @@ DISPATCH_DECISIONS_TABLE
   _columns_added=1
 fi
 
-# task_queue: persistent agent task queue (writers: cast-queue-add.sh, cast-task-created-hook.sh)
+# task_queue: persistent agent task queue (writer: cast-queue-add.sh)
 if ! sqlite3 "$DB_PATH" ".tables" 2>/dev/null | grep -q "task_queue"; then
   sqlite3 "$DB_PATH" <<'TASK_QUEUE_TABLE'
 CREATE TABLE IF NOT EXISTS task_queue (
@@ -820,7 +820,7 @@ FILE_WRITES_TABLE
   _columns_added=1
 fi
 
-# managed_agent_invocations: Managed Agents telemetry (writer: cast-managed-agent.sh)
+# managed_agent_invocations: Managed Agents telemetry (no writer; shim retired v10.13.0, table kept)
 if ! sqlite3 "$DB_PATH" ".tables" 2>/dev/null | grep -q "managed_agent_invocations"; then
   sqlite3 "$DB_PATH" <<'MANAGED_AGENT_INVOCATIONS_TABLE'
 CREATE TABLE IF NOT EXISTS managed_agent_invocations (

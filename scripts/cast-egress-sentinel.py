@@ -38,10 +38,11 @@ DESIGN BOUNDARY (local-first thesis):
 CONTRACT (main(), the standalone entry point):
   stdin  — raw PreToolUse hook JSON (tool_name, tool_input, session_id, cwd...)
   stdout — PreToolUse hookSpecificOutput JSON (additionalContext advisory), only
-           for a severity "warn" verdict (credential read, bash network command,
-           unknown MCP server) or when the policy is missing/invalid (that notice
-           once per session); "info" calls are recorded silently. Every value
-           interpolated from the tool input is sanitized (_clean) first.
+           for a credential Read, a Bash network command that also names a
+           credential file, or a missing/invalid policy (that notice once per
+           session). Everything else is recorded silently, including "warn"
+           ledger rows for plain network commands and unknown MCP servers. Every
+           value interpolated from the tool input is sanitized (_clean) first.
   exit 0 — always. *** FAIL-OPEN: any internal error -> exit 0, log to
            hook-errors.log, never interrupt the user's work. ***
 
@@ -50,7 +51,8 @@ which imports this module and runs the same evaluate() / emit_advisory() per cal
 so the two paths cannot drift.
 
 The coarse Bash name-matcher and the info/warn severity labels are awareness
-aids for the advisory line, NOT an enforcement decision — there is no block path.
+aids for the ledger and advisory line, NOT an enforcement decision — there is no
+block path.
 """
 from __future__ import annotations
 
@@ -450,7 +452,8 @@ def classify(tool_name: str, tool_input: dict, policy: dict) -> dict | None:
     # --- Surface 4: credential Read ---------------------------------------
     if tool_name == "Read":
         fp = tool_input.get("file_path") or tool_input.get("path") or ""
-        if _is_credential_path(fp, policy):
+        too_long = isinstance(fp, str) and len(fp) > _READ_PATH_MAX_LEN
+        if not too_long and _is_credential_path(fp, policy):
             return {"surface": "credential_read", "file_path": fp,
                     "off_machine": False}  # a read is not itself egress; flag for correlation
         return None
@@ -745,24 +748,92 @@ def _quote(value) -> str:
     return repr(body + "…")
 
 
-def assess_sensitivity(event: dict, tool_input: dict) -> dict:
-    """Label the egress for the advisory line. AWARENESS ONLY — no block path.
-    Returns {'severity': 'info|warn', 'reason': str}. Every value interpolated from
+# Splits a Bash command into candidate path tokens. One character class: linear.
+_PATH_TOKEN_SPLIT_RE = re.compile(r"[\s'\"`=@<>|;&()]+")
+# Bounds for the credential-name scan (it runs on every network command, before the
+# ledger write). Each token costs a full glob pass, so at most _PATH_TOKEN_CAP unique
+# tokens are checked: the first and last halves. A name buried in the middle of a
+# longer command is not advised (its ledger row is written either way). A token over
+# _PATH_TOKEN_MAX_LEN characters is skipped: it is not a usable path.
+_PATH_TOKEN_CAP = 2000
+_PATH_TOKEN_MAX_LEN = 1024
+# A Read file_path over this is past any OS path limit; expanding it could outrun the hook.
+_READ_PATH_MAX_LEN = 4096
+
+
+def _unexpandable(name: str) -> str:
+    """`name` rewritten so _is_credential_path() has nothing to expand but `~/`.
+    Command text is agent-controlled: expandvars on repeated `$PATH` took seconds and
+    cost the ledger row, expanduser raises on `~` + NUL and looks up `~user`. A leading
+    `$HOME/` or `${HOME}/` becomes `~/`, any other `$` becomes `_` (`$DIR/.env` still
+    matches `**/.env`). `~user/x` is read as `~/x` (so `~bob/.ssh/id_rsa` still counts),
+    and any other leading `~` gets a `/` in front."""
+    for prefix in ("$HOME/", "${HOME}/"):
+        if name.startswith(prefix):
+            name = "~/" + name[len(prefix):]
+            break
+    name = name.replace("$", "_")
+    if name.startswith("~"):
+        _user, slash, rest = name.partition("/")
+        name = "~/" + rest if slash else "/" + name
+    return name
+
+
+def _command_names_credential_file(command, policy: dict) -> bool:
+    """True when any token of a Bash command matches the policy's credential globs.
+    Tokens are never expanded (_unexpandable).
+    Also tries the part after the last ':' (`host:~/.ssh/id_rsa`) and, for a relative
+    name, './<name>' so a bare `.env` or `server.pem` matches the `**/` globs. Other
+    dot-names skip the './' form: a jq filter such as `.data.key` is not a file.
+    Never raises."""
+    try:
+        tokens = list(dict.fromkeys(
+            t for t in _PATH_TOKEN_SPLIT_RE.split(command)
+            if t and len(t) <= _PATH_TOKEN_MAX_LEN))
+        if len(tokens) > _PATH_TOKEN_CAP:
+            half = _PATH_TOKEN_CAP // 2
+            tokens = tokens[:half] + tokens[-half:]
+        for token in tokens:
+            for raw in dict.fromkeys((token, token.rpartition(":")[2])):
+                name = _unexpandable(raw)
+                if _is_credential_path(name, policy):
+                    return True
+                relative = not raw.startswith(("/", "~", "$", "."))
+                if (relative or raw.startswith(".env")) and _is_credential_path("./" + name, policy):
+                    return True
+        return False
+    except Exception as e:
+        _log_error(f"credential-name scan failed: {type(e).__name__}")
+        return False
+
+
+def assess_sensitivity(event: dict, tool_input: dict, policy: dict | None = None) -> dict:
+    """Label the egress for the ledger and advisory. AWARENESS ONLY — no block path.
+    Returns {'severity': 'info|warn', 'reason': str, 'advise': bool}. severity and
+    reason go to the ledger; advise (never written there) says whether the line is
+    also added to the conversation: a credential Read, or a Bash network command
+    whose text names a credential file (needs `policy`). Every value interpolated from
     the tool input is sanitized — the reason is reflected to the model: file_path and
     server via _quote (cleaned, defanged, quoted); bash commands via _clean + _defang
     (they are only ever names that matched the installed policy's command list, and
     stay unquoted so the documented `bash network command(s): curl` format holds)."""
     severity = "info"
     reason = f"off-machine-bound {event.get('surface')} call recorded"
+    advise = False
     if event.get("surface") == "credential_read":
         severity, reason = "warn", f"credential file read: {_quote(event.get('file_path'))}"
+        advise = True
     if event.get("surface") == "bash" and event.get("commands"):
         severity = "warn"
         reason = f"bash network command(s): {', '.join(_defang(_clean(c)) for c in event['commands'])}"
+        if policy and _command_names_credential_file(tool_input.get("command"), policy):
+            # Neither the path nor the command is echoed.
+            reason += ", in a command that names a credential file"
+            advise = True
     if event.get("surface") == "mcp" and event.get("unknown_server"):
         severity = "warn"
         reason = f"UNKNOWN MCP server {_quote(event.get('server'))} (classify it in egress-policy.json)"
-    return {"severity": severity, "reason": reason}
+    return {"severity": severity, "reason": reason, "advise": advise}
 
 
 # --------------------------------------------------------------------------
@@ -821,8 +892,8 @@ def record(event: dict, verdict: dict, tool_name: str, session_id: str) -> None:
 def advisory_context(verdict: dict) -> str:
     """The advisory text, shared by emit_advisory and by callers that fold it
     into a larger hookSpecificOutput object (cast-pretool-dispatch.py). A verdict
-    with recorded=False (the policy-invalid notice alone) does not claim a ledger
-    line was written."""
+    with recorded=False (the policy-invalid notice on a call that recorded no event)
+    does not claim a ledger line was written."""
     suffix = " (recorded to logs/egress.jsonl)." if verdict.get("recorded", True) else "."
     return f"[CAST-EGRESS:{verdict['severity']}] {verdict['reason']}{suffix}"
 
@@ -896,7 +967,9 @@ def _claim_policy_notice(session_id) -> bool:
 
 def evaluate(tool_name: str, tool_input: dict, session_id: str) -> dict | None:
     """Load the policy, classify, assess and RECORD one tool call. Returns the
-    verdict to advise ({severity: 'warn', reason, recorded}) or None for silence.
+    verdict to advise ({severity: 'warn', reason, recorded, ...}) or None for silence.
+    A 'warn' verdict is advised unless it says advise=False; a verdict without the
+    key is advised, so a new warn surface is loud by default.
 
     When the effective policy is {} (missing / malformed / wrong-shape file --
     see _load_policy()) the advisory is added even for a call classify() found
@@ -910,13 +983,14 @@ def evaluate(tool_name: str, tool_input: dict, session_id: str) -> dict | None:
     verdict = None
     event = classify(tool_name, tool_input, policy)
     if event is not None:
-        assessed = assess_sensitivity(event, tool_input)
+        assessed = assess_sensitivity(event, tool_input, policy)
         record(event, assessed, tool_name, session_id)
-        if assessed.get("severity") == "warn":
+        if assessed.get("severity") == "warn" and assessed.get("advise", True):
             verdict = dict(assessed, recorded=True)
     if not policy and _claim_policy_notice(session_id):
         if verdict is None:
-            verdict = {"severity": "warn", "reason": _POLICY_INVALID_NOTE, "recorded": False}
+            verdict = {"severity": "warn", "reason": _POLICY_INVALID_NOTE,
+                       "recorded": event is not None}
         else:
             verdict["reason"] = f"{verdict['reason']}; {_POLICY_INVALID_NOTE}"
     return verdict

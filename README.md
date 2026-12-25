@@ -11,9 +11,9 @@
 
 <p align="center">
   <a href="https://github.com/ek33450505/claude-agent-team/actions/workflows/bats-ci.yml"><img src="https://github.com/ek33450505/claude-agent-team/actions/workflows/bats-ci.yml/badge.svg" alt="BATS Tests"></a>
-  <img src="https://img.shields.io/badge/version-10.12.0-blue" alt="Version">
+  <img src="https://img.shields.io/badge/version-10.13.0-blue" alt="Version">
   <img src="https://img.shields.io/badge/agents-27-green" alt="Agents">
-  <img src="https://img.shields.io/badge/tests-4939-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/tests-4954-brightgreen" alt="Tests">
   <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="License">
   <img src="https://img.shields.io/badge/Claude_Code-plugin-blueviolet" alt="Claude Code plugin">
 </p>
@@ -43,7 +43,7 @@ See [docs/known-limitations.md](docs/known-limitations.md).
 
 ```console
 $ cast status          # real layout; spend/memory values replaced with illustrative ones
-CAST v10.12.0
+CAST v10.13.0
 ======================================================================
 Agents      27 in ~/.claude/agents/
 Hooks       30 active
@@ -62,7 +62,7 @@ Recent agents (last 5):
 `+` is a clean `DONE`; `~` is still running; `x` is `BLOCKED` or `NEEDS_CONTEXT`. In-flight rows carry no
 model or elapsed time yet. Those are written at completion, so an empty pair means *running*, not *broken*.
 
-> **Status.** Latest release **v10.12.0** (2026-12-24). Released history: [CHANGELOG.md](CHANGELOG.md).
+> **Status.** Latest release **v10.13.0** (2026-12-25). Released history: [CHANGELOG.md](CHANGELOG.md).
 
 ## See it work
 
@@ -296,7 +296,7 @@ archives and promotes memories.
 
 ## Testing
 
-<!-- CAST_TEST_FILE_COUNT -->265<!-- /CAST_TEST_FILE_COUNT --> BATS test files (<!-- CAST_TEST_COUNT -->4939<!-- /CAST_TEST_COUNT --> test cases) cover hooks, migrations,
+<!-- CAST_TEST_FILE_COUNT -->259<!-- /CAST_TEST_FILE_COUNT --> BATS test files (<!-- CAST_TEST_COUNT -->4954<!-- /CAST_TEST_COUNT --> test cases) cover hooks, migrations,
 guard logic, event emission and memory persistence, including tests that prove destructive operations
 **refuse**.
 
@@ -314,7 +314,7 @@ and Ubuntu in different workflows; the badge above tracks the Ubuntu suite.
 
 **Agent behavior is tested too.** `cast eval` runs a corpus in `evals/cases/<agent>/*.yaml` mined from real
 failures (missed bugs, false `DONE`s, ignored scope), with three-outcome graders, an LLM-judge grader, and
-`pass@k` for probabilistic behavior: `cast eval list && cast eval run --all && cast eval report`.
+`pass@k` for probabilistic behavior: `cast eval list && cast eval run <eval-id> --output-file <file> && cast eval report`.
 
 ## Cost, measured honestly
 

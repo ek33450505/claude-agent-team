@@ -6,7 +6,7 @@ The original agent_runs.status column carried:
 
 That enum rejects real telemetry values that wired writers actually produce —
 'abandoned' (cast-abandon-stale-runs.py), 'fallback' and 'unknown'
-(cast-managed-agent.sh). The rejected UPDATE/INSERT throws sqlite3.IntegrityError,
+(the retired managed-agents shim). The rejected UPDATE/INSERT throws sqlite3.IntegrityError,
 which the writers swallow, so the rows are silently dropped. The agent-status
 contract is enforced by hooks/agents, not by the database; agent_runs is an
 observability table and should accept whatever status a writer records.

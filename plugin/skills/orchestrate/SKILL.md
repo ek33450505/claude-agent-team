@@ -9,7 +9,7 @@ allowed-tools: [Read, Glob, Bash, Agent, Write, TaskCreate, TaskUpdate, TaskList
 
 This is the `/orchestrate` skill. It reads a plan's Agent Dispatch Manifest and executes the agent queue directly from the main session.
 
-> This skill executes plan manifests from /plan. For ad-hoc fan-out without a plan file, a native Workflow is lighter.
+> This skill executes plan manifests from the `planner` agent or plan mode. For ad-hoc fan-out without a plan file, a native Workflow is lighter.
 
 ## Arguments
 
@@ -26,7 +26,7 @@ ls -t ~/.claude/plans/*.md | head -1
 
 **If argument is `resume`:** find any checkpoint log in `~/.claude/cast/orchestrator-checkpoint-*.log`. Read the most recent one to extract the plan path and last completed batch.
 
-If no plan file can be found, output: "No plan file found in ~/.claude/plans/. Run /plan first to write one."
+If no plan file can be found, output: "No plan file found in ~/.claude/plans/. Dispatch the planner agent first to write one."
 
 ## Step 2 — Read the Manifest
 
@@ -203,7 +203,11 @@ Blocker class: commit agent BLOCKED on "nothing to commit" = orchestrator forgot
 
 **SendMessage-resume:** A resume grants a fresh turn budget. Scope dispatches to fit caps rather than relying on resumes. When resuming a capped agent, state exactly what work remains.
 
-If `[CAST-TRUNCATED]` fires on a gate agent (test-runner, code-reviewer, security): do NOT auto-retry. Use inline fallback — test-runner: `bash tests/run.sh --tap > <log> 2>&1; rc=$?`, then read the TAP counts in the log; code-reviewer: apply checklist manually; security: grep for anti-patterns. Log as `Status: DONE_WITH_CONCERNS` and cast.db entry `agent_name='<role>-INLINE-FALLBACK'` with `contract_passed=1` (0 if issues found). If inline fallback cannot complete: BLOCK and stop.
+If `[CAST-TRUNCATED]` fires on a gate agent (test-runner, code-reviewer, security), resume that agent once with SendMessage. If it truncates again:
+- **test-runner:** run `bash tests/run.sh --tap > <log> 2>&1; rc=$?` yourself and read the TAP counts in the log. Log `Status: DONE_WITH_CONCERNS` and a cast.db entry `agent_name='test-runner-INLINE-FALLBACK'` with `contract_passed=1` (0 if a test failed).
+- **code-reviewer, security:** dispatch a fresh reviewer per smaller part of the diff. Never replace a review with your own checklist, and never log a pass without a reviewer's verdict.
+
+If there is still no result: BLOCK and stop.
 
 ## Rules
 

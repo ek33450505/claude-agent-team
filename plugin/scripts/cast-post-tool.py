@@ -135,10 +135,8 @@ def part1_directive(data: dict, tool_name: str, file_path: str) -> None:
 
     is_code_file = bool(re.search(r'\.(js|jsx|ts|tsx|sh|py|mjs|cjs)$', file_path))
     is_md_file = file_path.endswith(".md")
-    is_orchestrate_active = os.environ.get("CAST_ORCHESTRATE_ACTIVE", "0") == "1"
 
     # Security chain: fire on shell/Python writes in scripts/ or hooks/ with >= 5 lines.
-    # Security is NOT suppressed by orchestrate context — it's a real escalation, not noise.
     is_security_target = (
         bool(SECURITY_EXTENSIONS.search(file_path)) and
         bool(SCRIPTS_PATH_PATTERN.search(file_path))
@@ -150,18 +148,6 @@ def part1_directive(data: dict, tool_name: str, file_path: str) -> None:
         data.get("tool_input", {}).get("new_string", "")
     )
     lines_changed = len([l for l in new_content.split('\n') if l.strip()])
-
-    # In orchestrate sessions: suppress CAST-CHAIN and CAST-REVIEW (they're noise),
-    # but always keep the security chain (real escalation, not hook chatter).
-    if is_orchestrate_active:
-        if is_security_target and lines_changed >= SIZE_THRESHOLD:
-            _hook_output(
-                "[CAST-CHAIN: security] Shell/Python script in scripts/ or hooks/ modified with "
-                f"{lines_changed} lines. MANDATORY: dispatch `security` agent after "
-                "code-reviewer completes. Security agent must scan for SQL injection, "
-                "env var interpolation into sqlite3, and shell injection before commit."
-            )
-        return
 
     # .md files are plan/docs, not code — CAST-REVIEW is not relevant.
     if is_md_file:

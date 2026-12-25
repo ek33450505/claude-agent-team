@@ -20,7 +20,6 @@ Quick reference for the Claude Agent Specialist Team (CAST) framework.
 | `/merge` | Dispatch merge agent for git merges, rebases, conflict resolution |
 | `/morning` | Dispatch morning-briefing agent to generate today's briefing |
 | `/orchestrate` | Execute a CAST plan via the /orchestrate skill (main session dispatches sub-agents inline) |
-| `/plan` | Dispatch planner agent to create an implementation plan |
 | `/push` | Dispatch push agent to push committed work to remote |
 | `/research` | Dispatch researcher agent for technical research |
 | `/review` | Review code changes with size-appropriate strategy |
@@ -66,7 +65,7 @@ Quick reference for the Claude Agent Specialist Team (CAST) framework.
 | git-activity | Scan project repos for yesterday's git activity | No |
 | merge | Git merge, rebase, conflict resolution, worktree cleanup | Yes |
 | orchestrate | Execute a CAST plan via the /orchestrate skill (main session dispatches sub-agents inline) | Yes |
-| plan | Write a structured plan with Agent Dispatch Manifest | Yes |
+| redraft | Redesign or polish one page or component in rounds with new critics (only when typed: `/redraft <page>`, `/redraft resume`) | Yes |
 
 ---
 
@@ -174,7 +173,7 @@ These directives appear in hook-injected context and must be followed immediatel
 ## Common Workflows
 
 ### Plan, orchestrate, commit, push
-1. `/plan` -- describe the feature or change
+1. Dispatch the `planner` agent -- describe the feature or change
 2. Review the generated plan file in `~/.claude/plans/`
 3. `/orchestrate` -- execute the plan (dispatches agents in batches)
 4. `/commit` -- stage and commit all changes

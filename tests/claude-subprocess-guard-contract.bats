@@ -26,11 +26,10 @@
 #   agent-status-reader inverted guard: agent-status-reader.bats — guard exits
 #     non-zero intentionally (inverted semantics).
 #
-# OBSERVER SCRIPT LIST (14 scripts whose per-file guard tests were removed):
+# OBSERVER SCRIPT LIST (13 scripts whose per-file guard tests were removed):
 #   (cast-duration-check.sh removed at W2-1 — consolidated into cast_subagent_stop.py stage 13)
 #   scripts/cast-session-end.sh
 #   scripts/cast-user-prompt-hook.sh
-#   scripts/cast-task-created-hook.sh
 #   scripts/cast-session-start-health.sh
 #   scripts/cast-session-start-hook.sh
 #   scripts/cast-subagent-worktree-check.sh
@@ -49,7 +48,6 @@ REPO_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
 OBSERVER_SCRIPTS=(
   "scripts/cast-session-end.sh"
   "scripts/cast-user-prompt-hook.sh"
-  "scripts/cast-task-created-hook.sh"
   "scripts/cast-session-start-health.sh"
   "scripts/cast-session-start-hook.sh"
   "scripts/cast-subagent-worktree-check.sh"

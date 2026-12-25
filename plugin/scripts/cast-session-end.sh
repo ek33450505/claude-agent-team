@@ -11,7 +11,6 @@
 #   - Touch hook-health marker
 #   - Escalate on repeated BLOCKED responses
 #   - Run agent memory auto-init (background)
-#   - Run auto-escalation rule engine (background)
 #   - Archive stale files from ~/.claude/ to ~/Archive/claude-archive-auto/
 #   - Prune old rows from cast.db
 #   - Sync agent-memory-local/*.md files to cast.db agent_memories table
@@ -119,16 +118,10 @@ fi
 CAST_AGENT_MEM_INIT="${CAST_SCRIPTS_DIR}/cast-agent-memory-init.sh"
 _CAST_LOGDIR="${HOME}/.claude/logs"
 [ -e "$_CAST_LOGDIR" ] || [ -L "$_CAST_LOGDIR" ] || { mkdir -p "$(dirname "$_CAST_LOGDIR")" && mkdir -m 700 "$_CAST_LOGDIR"; } 2>/dev/null || true
-# Symlinked/unwritable logs dir: discard the two logs (no per-session temp dirs).
+# Symlinked/unwritable logs dir: discard the log (no per-session temp dirs).
 { [ ! -L "$_CAST_LOGDIR" ] && [ -d "$_CAST_LOGDIR" ] && [ -w "$_CAST_LOGDIR" ]; } || _CAST_LOGDIR=""
 if [[ -f "$CAST_AGENT_MEM_INIT" ]]; then
   bash "$CAST_AGENT_MEM_INIT" > "${_CAST_LOGDIR:-/dev/null}${_CAST_LOGDIR:+/cast-agent-memory-init-last.log}" 2>&1 &
-fi
-
-# Auto-escalation rule engine
-CAST_MEM_ESCALATION="${CAST_SCRIPTS_DIR}/cast-memory-escalation.sh"
-if [[ -f "$CAST_MEM_ESCALATION" ]]; then
-  bash "$CAST_MEM_ESCALATION" > "${_CAST_LOGDIR:-/dev/null}${_CAST_LOGDIR:+/cast-memory-escalation-last.log}" 2>&1 &
 fi
 
 # === ARCHIVE STALE FILES ===
@@ -237,7 +230,7 @@ DB="${CAST_DB_PATH:-${CLAUDE_DIR}/cast.db}"
 if command -v sqlite3 >/dev/null 2>&1 && [[ -f "$DB" ]]; then
   ENDED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   cast_sqlite "$DB" "UPDATE sessions SET ended_at = '${ENDED_AT}', status = 'ended' WHERE id = '${SESSION_ID}' AND ended_at IS NULL;" 2>/dev/null || true
-  # swarm_sessions has no other closer — #294 hooks only INSERT status='running'
+  # Closes old swarm_sessions rows left status='running' by the retired #294 hooks
   cast_sqlite "$DB" "UPDATE swarm_sessions SET ended_at = '${ENDED_AT}', status = 'ended' WHERE session_id = '${SESSION_ID}' AND ended_at IS NULL;" 2>/dev/null || true
   # Aggregate token counts and cost columns dropped in migration 022 (wave-3)
 fi

@@ -638,6 +638,12 @@ rm -f "$CLAUDE_DIR/commands/laconic.md" "$CLAUDE_DIR/commands/merge.md" "$CLAUDE
 rm -rf "$CLAUDE_DIR/skills/careful-mode" "$CLAUDE_DIR/skills/freeze-mode" "$CLAUDE_DIR/skills/wizard" "$CLAUDE_DIR/skills/ship"
 # Remove the row-total recost tool retired in v10.10.0; cast-rebuild-agent-cost.py replaces it
 rm -f "$CLAUDE_DIR/scripts/cast-recost-agent-runs.py"
+# Remove the auto-rule memory writer, retired v10.13.0
+rm -f "$CLAUDE_DIR/scripts/cast-memory-escalation.sh"
+# Remove the managed-agents shim, retired v10.13.0
+rm -f "$CLAUDE_DIR/scripts/cast-managed-agent.sh"
+# Remove the /plan skill, retired v10.13.0 (Claude Code's own /plan enters plan mode; the planner agent + /orchestrate remain)
+rm -rf "$CLAUDE_DIR/skills/plan"
 # v7.5 Phase 7: removed dead reference skills
 rm -rf "$CLAUDE_DIR/skills/compact-discipline" "$CLAUDE_DIR/skills/thinking-budget"
 # Remove config retired in v7.5 Phase 6b (config-rot sweep, #152)
@@ -715,6 +721,26 @@ for fragment in "$SCRIPT_DIR"/managed-settings.d/*.json; do
     success "  Synced: managed-settings.d/$base"
 done
 
+# Retired fragment (v10.13.0): the loop above never deletes, so a live copy would keep
+# merging hooks that point at deleted scripts. Exact name only; back up before removing.
+retired_fragment="$CLAUDE_DIR/managed-settings.d/40-hooks-tasks.json"
+if [ -L "$retired_fragment" ] && [ ! -e "$retired_fragment" ]; then
+    # Dangling link: nothing to back up, and the merge would abort on it.
+    rm -f "$retired_fragment"
+    warn "  Removed dangling link: managed-settings.d/40-hooks-tasks.json"
+elif [ -f "$retired_fragment" ]; then
+    # cp follows a link (content is backed up); rm removes only the link, never its target.
+    retired_bak="$BACKUP_DIR/managed-settings.d/40-hooks-tasks.json"
+    if mkdir -p "$BACKUP_DIR/managed-settings.d" && cp "$retired_fragment" "$retired_bak" && chmod 600 "$retired_bak"; then
+        rm -f "$retired_fragment"
+        warn "  Removed retired fragment: managed-settings.d/40-hooks-tasks.json — backed up to $retired_bak"
+    else
+        warn "  Could not back up retired managed-settings.d/40-hooks-tasks.json; left in place. Delete it by hand and re-run install.sh."
+    fi
+elif [ -e "$retired_fragment" ]; then
+    warn "  managed-settings.d/40-hooks-tasks.json is not a regular file; left in place."
+fi
+
 # Harden fragment permissions — fragments may contain tokens/paths; 644 is too open
 chmod 600 "$CLAUDE_DIR"/managed-settings.d/*.json 2>/dev/null || true
 # settings.local.json holds per-install secrets/overrides; tighten if present
@@ -733,6 +759,25 @@ if [ -x "$CLAUDE_DIR/scripts/cast-merge-settings.sh" ]; then
         warn "  Settings merge failed — settings.json may be stale. Run: bash ~/.claude/scripts/cast-merge-settings.sh"
     fi
 fi
+
+# Hook scripts retired in v10.13.0: plan-resume SessionStart (it never had anything to show) and
+# the TaskCreated / TeammateIdle / TaskCompleted recorders. Runs after the merge so an abort or
+# failure never leaves settings.json wired to a deleted script: delete only what it no longer names.
+for retired_script in cast-plan-resume-hook.sh cast-task-created-hook.sh cast-teammate-idle-hook.sh cast-task-completed-hook.sh; do
+    retired_path="$CLAUDE_DIR/scripts/$retired_script"
+    [ -e "$retired_path" ] || [ -L "$retired_path" ] || continue
+    wired_rc=1
+    if [ -e "$CLAUDE_DIR/settings.json" ] || [ -L "$CLAUDE_DIR/settings.json" ]; then
+        wired_rc=0
+        grep -qF -- "$retired_script" "$CLAUDE_DIR/settings.json" || wired_rc=$?
+    fi
+    # grep: 1 = not mentioned; 0 = mentioned; anything else = unreadable, so keep.
+    if [ "$wired_rc" -eq 1 ]; then
+        rm -f "$retired_path"
+    else
+        warn "  Kept retired script $retired_script: ~/.claude/settings.json still mentions it (or could not be read). Remove that hook entry and re-run install.sh."
+    fi
+done
 
 # --- Claude Code version floor (hook onFailure:"block" needs >= 2.1.295) — WARN only ---
 CC_FLOOR_MSG="$(bash "$SCRIPT_DIR/scripts/cast-cc-version-floor.sh" 2>/dev/null || true)"

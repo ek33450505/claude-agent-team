@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # Retired subcommands refuse with a pointer, and completions no longer offer them.
 # `cast exec` was retired in v10.8.0 (replaced by /orchestrate).
+# `cast dispatch` was retired in v10.13.0 with the managed-agents shim.
 
 load 'test_helper/bats-support/load'
 load 'test_helper/bats-assert/load'
@@ -50,5 +51,26 @@ teardown() {
   assert_output --partial "parallel"
   stripped="$(printf '%s\n' "$output" | sed $'s/\x1b\\[[0-9;]*m//g')"
   run bash -c 'printf "%s\n" "$1" | grep -qE "^[[:space:]]*exec[[:space:]]"' _ "$stripped"
+  assert_failure
+}
+
+@test "cast dispatch refuses with exit 2 and a pointer" {
+  run bash "$REPO_DIR/bin/cast" dispatch
+  assert_failure 2
+  assert_output --partial "cast dispatch was retired in v10.13.0; use /orchestrate or the Agent tool in Claude Code"
+}
+
+@test "cast dispatch --managed with arguments still refuses with exit 2" {
+  run bash "$REPO_DIR/bin/cast" dispatch --managed x y
+  assert_failure 2
+  assert_output --partial "cast dispatch was retired in v10.13.0; use /orchestrate or the Agent tool in Claude Code"
+}
+
+@test "cast --help no longer lists dispatch as a subcommand" {
+  run bash "$REPO_DIR/bin/cast" --help
+  assert_success
+  assert_output --partial "parallel"
+  stripped="$(printf '%s\n' "$output" | sed $'s/\x1b\\[[0-9;]*m//g')"
+  run bash -c 'printf "%s\n" "$1" | grep -qE "^[[:space:]]*dispatch[[:space:]]"' _ "$stripped"
   assert_failure
 }

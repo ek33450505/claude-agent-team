@@ -4,7 +4,7 @@ Routines are **time-triggered or event-triggered autonomous agent jobs** that ru
 
 ## What Routines Solve
 
-Interactive agents (e.g., `/plan`, `/debug`, `test-writer`) are best for in-session problem-solving where you provide context and feedback in real-time. Routines fill the gap: **tasks that should run daily or weekly without asking**, like:
+Interactive agents (e.g., `planner`, `/debug`, `test-writer`) are best for in-session problem-solving where you provide context and feedback in real-time. Routines fill the gap: **tasks that should run daily or weekly without asking**, like:
 
 - Morning briefings summarizing overnight activity
 - Email and task inbox triage
@@ -220,23 +220,10 @@ CAST_ROUTINE_SKIP_MCP_CHECK=1 cast routines trigger my-routine
 
 ## Environment & Authentication
 
-### ANTHROPIC_API_KEY
-
-Routines dispatch agents remotely via `cast-managed-agent.sh` (Anthropic-hosted Managed Agents). This requires `ANTHROPIC_API_KEY` to be set.
-
-**Option 1: Environment variable**
-
-```bash
-export ANTHROPIC_API_KEY="sk-..."
-```
-
-**Option 2: macOS Keychain (recommended)**
-
-```bash
-security add-generic-password -s anthropic-api-key -a "$USER" -w "sk-..."
-```
-
-The routine runner reads from Keychain automatically if the env var is not set. Only do this once.
+The routine runner runs the agent on this machine with
+`claude --agent <name> --print --dangerously-skip-permissions -p`. It uses your Claude Code login, so routines
+need no API key setup of their own. These runs are unattended and skip permission prompts, so never give a routine
+a destructive task.
 
 ---
 
@@ -292,7 +279,7 @@ The routine requires an MCP server (e.g., `claude_ai_Gmail`) that isn't wired in
 
 Common causes:
 
-- `ANTHROPIC_API_KEY` not set and Keychain entry missing. Set one of the two.
+- `claude` is not on the job's `PATH`, or is not logged in.
 - `~/.claude/scripts/cast-routine-runner.sh` not found. Run `bash install.sh` to reinstall.
 - `enabled: false` in the YAML. Check the routine YAML.
 

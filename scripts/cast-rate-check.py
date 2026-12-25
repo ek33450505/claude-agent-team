@@ -80,7 +80,7 @@ def _resolve_api_key() -> str | None:
     key = os.environ.get("ANTHROPIC_API_KEY", "")
     if key:
         return key
-    # macOS Keychain fallback — mirror cast-managed-agent.sh pattern
+    # macOS Keychain fallback — env var takes precedence
     try:
         result = subprocess.run(
             ["security", "find-generic-password", "-s", "anthropic-api-key", "-w"],

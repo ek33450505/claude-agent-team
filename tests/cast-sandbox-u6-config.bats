@@ -73,7 +73,7 @@ assert not bad, bad
   assert_success
   run jq_py "$out" "{'~/Projects/**/.git/worktrees', '~/Projects/**/.githooks'} <= set(d['sandbox']['filesystem']['denyWrite'])"
   assert_success
-  run jq_py "$out" "{'Edit(**/.githooks/**)', 'mcp__neon__delete_branch'} <= set(d['permissions']['ask']) and 'Write(**/.githooks/**)' not in d['permissions']['ask']"
+  run jq_py "$out" "{'Edit(**/.githooks/**)', 'mcp__neon__delete*'} <= set(d['permissions']['ask']) and 'Write(**/.githooks/**)' not in d['permissions']['ask']"
   assert_success
   # a different array key in the same dict must survive (allowWrite/denyRead siblings)
   run jq_py "$out" "'/tmp' in d['sandbox']['filesystem']['allowWrite'] and d['sandbox']['filesystem']['denyRead']"

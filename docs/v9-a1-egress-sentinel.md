@@ -52,10 +52,13 @@ Starting classification (Ed: confirm/extend):
 - `claude_ai_*` are Anthropic-brokered (flagged, but Anthropic-sanctioned).
 
 ## 4. Behavior & config
-There is a single behavior: **log-only advisory**. The sentinel records every
-off-machine-bound call to `logs/egress.jsonl` and emits an advisory
-`additionalContext` line on notable surfaces (severity `warn`). It never blocks,
-never asks, and exits 0 unconditionally.
+There is a single behavior: **log-only**. The sentinel records every
+off-machine-bound call to `logs/egress.jsonl`. It adds an advisory
+`additionalContext` line to the conversation only for a credential `Read`, a Bash
+network command that also names a credential file, or a missing or invalid policy
+(once per session). Plain network commands and unknown MCP servers are still
+recorded with severity `warn`, but silently. It never blocks, never asks, and exits
+0 unconditionally.
 
 - **Policy data:** `config/egress-policy.json` (server map, credential globs,
   network commands, host safelist). This is the only config knob — no enforcement
