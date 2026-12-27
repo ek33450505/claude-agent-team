@@ -28,6 +28,21 @@ const height = Number(process.env.STUB_HEIGHT || 900);
 const count = Number(process.env.STUB_COUNT ?? 1);
 const shot = async ({ path }) => fs.writeFileSync(path, 'png');
 
+// STUB_RENDERER: unset or "none" means no WebGL, "throw" breaks getContext, any
+// other value is the unmasked renderer name. STUB_MASKED=1 hides the debug extension.
+function webgl(type) {
+  const name = process.env.STUB_RENDERER;
+  if (name === 'throw') throw new Error('canvas broke');
+  if (type !== 'webgl' || !name || name === 'none') return null;
+  const debug = process.env.STUB_MASKED === '1' ? null : { UNMASKED_RENDERER_WEBGL: 37446 };
+  return {
+    RENDERER: 7937,
+    getExtension: (ext) =>
+      ext === 'WEBGL_debug_renderer_info' ? debug : { loseContext: () => log('context lost') },
+    getParameter: (key) => ({ 37446: name, 7937: 'masked renderer' })[key],
+  };
+}
+
 function newPage(options, state) {
   const view = options.viewport;
   // STUB_WIDE: what chromium reports for a 760px table on a 390x844 phone.
@@ -87,6 +102,7 @@ function newPage(options, state) {
         documentElement: { scrollHeight: extent.h, scrollWidth: extent.w },
         querySelector: () => (meta ? { content: meta } : null),
         querySelectorAll: () => boxes,
+        createElement: () => ({ getContext: webgl }),
       };
       return fn(arg);
     },
@@ -104,8 +120,9 @@ function newPage(options, state) {
 }
 
 const browser = (name) => ({
-  async launch() {
+  async launch(...args) {
     log(`launch ${name}`);
+    if (args.length) log(`args ${JSON.stringify(args)}`);
     return {
       async newContext(options) {
         log(`context ${JSON.stringify(options)}`);
@@ -439,4 +456,97 @@ abort PUT"
   assert_success
   assert_output --partial '"scrolled":"inner"'
   [ -f "$OUT/desktop-07.png" ]
+}
+
+@test "launch args reach launch() in order, keeping an = inside a switch" {
+  shoot "$OUT" --url "$URL" --presets desktop --launch-args=--use-angle=metal,--enable-gpu,--ignore-gpu-blocklist
+  assert_success
+  run grep '^args ' "$STUB_LOG"
+  assert_output 'args [{"args":["--use-angle=metal","--enable-gpu","--ignore-gpu-blocklist"]}]'
+}
+
+@test "without --launch-args, launch() gets no arguments" {
+  shoot "$OUT" --url "$URL" --presets desktop
+  assert_success
+  run cat "$STUB_LOG"
+  assert_line "launch chromium"
+  refute_line --regexp '^args '
+}
+
+@test "usage: --launch-args in the space form names the = form" {
+  shoot "$OUT" --url "$URL" --launch-args --enable-gpu
+  assert_usage_error
+  assert_output --partial "--launch-args=<list>"
+}
+
+@test "usage: only --launch-args takes the = form" {
+  shoot "$OUT" --url="$URL"
+  assert_usage_error
+  assert_output --partial "unknown option"
+}
+
+# Each list is refused, and the message names the item and the allowed switches.
+assert_refused_switch() {
+  shoot "$OUT" --url "$URL" "--launch-args=$1"
+  assert_usage_error
+  assert_output --partial "\"$2\" is not allowed; allowed switches: --use-angle,"
+}
+
+@test "usage: empty launch arg" {
+  assert_refused_switch "" ""
+  assert_refused_switch "--enable-gpu," ""
+  assert_refused_switch "--enable-gpu,,--use-gl=angle" ""
+}
+
+@test "usage: a switch outside the allowlist, or in another case" {
+  for item in --proxy-pac-url=x --no-sandbox --USE-ANGLE=metal enable-gpu; do
+    assert_refused_switch "--enable-gpu,$item" "$item"
+  done
+}
+
+@test "usage: an allowed switch with a bad value" {
+  for item in "--use-angle=a b" --use-angle= --use-angle=a=b --use-gl=/x; do
+    assert_refused_switch "$item" "$item"
+  done
+}
+
+@test "usage: --launch-args only with chromium" {
+  for name in firefox webkit; do
+    shoot "$OUT" --url "$URL" --browser "$name" --launch-args=--enable-gpu
+    assert_usage_error
+    assert_output --partial "only with --browser chromium"
+  done
+}
+
+@test "the unmasked WebGL renderer is reported and the context released" {
+  export STUB_RENDERER="Stub GPU"
+  shoot "$OUT" --url "$URL" --presets desktop
+  assert_success
+  assert_output --partial '"renderer":"Stub GPU"'
+  run grep -c '^context lost$' "$STUB_LOG"
+  assert_output "1"
+}
+
+@test "without the debug extension the plain RENDERER is reported" {
+  export STUB_RENDERER="Stub GPU" STUB_MASKED=1
+  shoot "$OUT" --url "$URL" --presets desktop
+  assert_success
+  assert_output --partial '"renderer":"masked renderer"'
+}
+
+@test "no WebGL gives renderer null and ok stays true" {
+  export STUB_RENDERER=none
+  shoot "$OUT" --url "$URL" --presets desktop
+  assert_success
+  assert_output --partial '"ok":true'
+  assert_output --partial '"renderer":null'
+}
+
+@test "a throwing canvas gives renderer null and ok stays true" {
+  export STUB_RENDERER=throw
+  shoot "$OUT" --url "$URL" --presets desktop
+  assert_success
+  assert_output --partial '"ok":true'
+  assert_output --partial '"renderer":null'
+  refute_output --partial '"failure"'
 }
