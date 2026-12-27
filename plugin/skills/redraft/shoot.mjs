@@ -13,6 +13,11 @@
 //   --settle <ms>         extra wait before shooting (default 1500)
 //   --browser <name>      chromium (default), firefox or webkit
 //   --playwright <dir>    project whose installed Playwright to use (default: cwd)
+//   --launch-args=<list>  comma list of chromium graphics switches (see
+//                         GRAPHICS_SWITCHES); the "=" form is required
+//
+// Example (GPU rendering on macOS):
+//   node shoot.mjs out --url <url> --launch-args=--use-angle=metal,--enable-gpu
 //
 // Only GET and HEAD requests are let through, so a run cannot submit a form.
 // A page's GET side effects still happen, and WebSockets are not routed.
@@ -29,6 +34,8 @@
 // fails). Not found, so not reported: panels in iframes or shadow DOM, and a
 // second panel beside the chosen one. Not checked: a panel clipped by its parent,
 // covered by a fixed bar, or changing size while it is stepped through.
+// "renderer" is the WebGL renderer the browser used (null: none, or not read). A
+// software one such as SwiftShader may make a WebGL page show a simpler version.
 // Prints one JSON line per preset. Exit 0 all ok, 1 a preset failed, 2 bad usage.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -44,7 +51,9 @@ const PRESETS = {
   small: { width: 360, height: 640, scale: 2, touch: true, mobile: true },
 };
 const BROWSERS = ['chromium', 'firefox', 'webkit'];
-const OPTIONS = ['url', 'presets', 'selector', 'wait', 'settle', 'browser', 'playwright'];
+const OPTIONS = ['url', 'presets', 'selector', 'wait', 'settle', 'browser', 'playwright', 'launch-args'];
+// Graphics only: anything else could undo the GET-only rule or the run's own profile.
+const GRAPHICS_SWITCHES = ['--use-angle', '--use-gl', '--enable-gpu', '--disable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'];
 const MAX_SHOTS = 60;
 
 function die(message) {
@@ -61,10 +70,17 @@ function parseArgs(argv) {
       positional.push(argv[i]);
       continue;
     }
+    // Its values start with "--", so only this option takes the "=" form.
+    if (argv[i].startsWith('--launch-args=')) {
+      opts['launch-args'] = argv[i].slice('--launch-args='.length);
+      continue;
+    }
     const name = argv[i].slice(2);
     if (!OPTIONS.includes(name)) die(`unknown option ${argv[i]}`);
     const value = argv[++i];
-    if (!value || value.startsWith('--')) die(`--${name} needs a value`);
+    if (!value || value.startsWith('--')) {
+      die(`--${name} needs a value${name === 'launch-args' ? '; write it as --launch-args=<list>' : ''}`);
+    }
     opts[name] = value;
   }
   if (positional.length !== 1) die('usage: node shoot.mjs <outDir> --url <url> [options]');
@@ -74,6 +90,17 @@ function parseArgs(argv) {
   if (!BROWSERS.includes(opts.browser)) die(`unknown browser ${opts.browser}`);
   if (!/^\d+$/.test(opts.settle)) die('--settle must be a non-negative integer');
   opts.settle = Number(opts.settle);
+  if (opts['launch-args'] !== undefined) {
+    if (opts.browser !== 'chromium') die('--launch-args works only with --browser chromium');
+    opts.launchArgs = opts['launch-args'].split(',');
+    for (const item of opts.launchArgs) {
+      const [name, ...rest] = item.split('=');
+      const badValue = rest.length && !/^[a-z0-9_-]+$/i.test(rest.join('='));
+      if (!GRAPHICS_SWITCHES.includes(name) || badValue) {
+        die(`--launch-args: "${item}" is not allowed; allowed switches: ${GRAPHICS_SWITCHES.join(', ')}`);
+      }
+    }
+  }
   opts.presets = [...new Set(opts.presets.split(','))];
   for (const preset of opts.presets) {
     if (!Object.hasOwn(PRESETS, preset.replace(/-reduced$/, ''))) die(`unknown preset ${preset}`);
@@ -243,9 +270,25 @@ async function contactSheet(browser, preset, outDir, shots) {
   }
 }
 
+// The WebGL renderer, read from a throwaway canvas. Any error gives null.
+async function webglRenderer(page) {
+  try {
+    return await page.evaluate(() => {
+      const gl = document.createElement('canvas').getContext('webgl');
+      if (!gl) return null;
+      const debug = gl.getExtension('WEBGL_debug_renderer_info');
+      const name = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return typeof name === 'string' ? name : null;
+    });
+  } catch {
+    return null;
+  }
+}
+
 // One pass over a preset. Returns null if it must be redone without mobile emulation.
 async function attempt(browser, preset, opts, mobileOff) {
-  const result = { preset, ok: false, status: null, shots: [], screens: null, sidewaysPx: null, abortedRequests: 0, truncated: false };
+  const result = { preset, ok: false, status: null, shots: [], screens: null, sidewaysPx: null, abortedRequests: 0, truncated: false, renderer: null };
   if (opts.selector) result.matched = 0;
   if (mobileOff) result.mobileEmulationOff = true;
   const errors = new Set();
@@ -285,6 +328,7 @@ async function attempt(browser, preset, opts, mobileOff) {
     });
     result.screens = Math.round((extent.height / size.height) * 10) / 10;
     result.sidewaysPx = Math.max(0, extent.width - size.width);
+    result.renderer = await webglRenderer(page);
     await contactSheet(browser, preset, opts.outDir, result.shots);
     if (result.truncated) result.failure = 'truncated: the shots do not reach the bottom of the page';
     result.ok = !result.truncated;
@@ -300,7 +344,7 @@ async function attempt(browser, preset, opts, mobileOff) {
 const opts = parseArgs(process.argv.slice(2));
 const playwright = loadPlaywright(opts.playwright ?? process.cwd());
 mkdirSync(opts.outDir, { recursive: true });
-const browser = await playwright[opts.browser].launch();
+const browser = await playwright[opts.browser].launch(...(opts.launchArgs ? [{ args: opts.launchArgs }] : []));
 try {
   for (const preset of opts.presets) {
     const result = (await attempt(browser, preset, opts, false)) ?? (await attempt(browser, preset, opts, true));

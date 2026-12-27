@@ -4,6 +4,22 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+## [10.14.0] — 2026-12-27
+
+### Fixed
+- **Agents that look at screenshots are now recorded in full.** The SubagentStop hook skipped every transcript over 20 MB, and
+  pictures push transcripts well past that. Those runs had no cost, model, token counts, file list or recovered response. The
+  limit is now 512 MB, with a time limit for files over 20 MB and a limit of 32 million characters per line. A read that stops
+  early records nothing from the transcript, never a partial sum. `scripts/cast-rebuild-agent-cost.py` fills in older rows whose
+  transcripts still exist.
+
+### Changed
+- **`/redraft` after its first complete run.** A new exit rule: at least two rounds, every blocker and major closed, then one new
+  visitor repeats the main tasks on the final build. A size table fixes the number of prototypes, judges, critics and rounds for a
+  page, a component or a polish. Writers use a mid-size model by default. Checks that were expensive to fail late moved to the
+  first draft.
+- `skills/redraft/shoot.mjs` takes `--launch-args=<list>` (six graphics switches) and reports which WebGL renderer was used.
+
 ## [10.13.0] — 2026-12-25
 
 ### Added

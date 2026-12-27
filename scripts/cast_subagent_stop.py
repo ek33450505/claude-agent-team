@@ -1233,7 +1233,7 @@ def stage1_event_file(ctx: Ctx) -> None:
         json.dump(event, f, indent=2)
 
 
-# ── Stage 2: transcript glob + 20MB guard + cost + Phase-2 enrichment ────────
+# ── Stage 2: transcript glob + size/deadline guards + cost + Phase-2 enrichment ────────
 _LEG_COLUMNS = ("cost_usd", "input_tokens", "output_tokens",
                 "cache_read_input_tokens", "cache_creation_input_tokens", "tool_uses")
 
@@ -1348,12 +1348,29 @@ class _TokenTally:
         return tuple(min(sum(r[i] for r in self._by_key.values()), 2 ** 63 - 1) for i in range(4))
 
 
-def stage2_transcript_cost(ctx: Ctx) -> None:
-    """Transcript glob → 20MB guard → cost → enrichment UPDATE WHERE id=fast_row_id.
+# Memory/pathology bound on the transcript read, not the time guard: screenshot-heavy
+# agents write 20-290 MB (base64), and a line-by-line parse of 172 MB takes ~0.2 s.
+_TRANSCRIPT_MAX_BYTES_DEFAULT = 512 * 1024 * 1024
+# Time guard: the row UPDATE, its retries and the later stages still need the rest.
+_TRANSCRIPT_READ_RESERVE_S = 5.0
+# Smaller files parse in about 0.05 s and were always read, so no time check applies.
+_TRANSCRIPT_TIMED_ABOVE_BYTES = 20 * 1024 * 1024
+# Bounds one line's memory (the longest real one seen is about 7 MB).
+_TRANSCRIPT_LINE_MAX_CHARS = 32 * 1024 * 1024
 
-    Ported verbatim from cast-subagent-stop-hook.sh lines 328-601. The 20MB
-    CAST_TRANSCRIPT_MAX_BYTES guard (lines 419-438) is NEVER moved — it protects
-    the async-timeout kill path. Enrichment targets the SAME row stage 0 closed.
+
+class _TranscriptUnusable(Exception):
+    """The read stopped early (arg: deadline / line_too_long / memory); partial sums are unusable."""
+
+
+def stage2_transcript_cost(ctx: Ctx) -> None:
+    """Transcript glob → size/deadline guards → cost → enrichment UPDATE WHERE id=fast_row_id.
+
+    Ported from cast-subagent-stop-hook.sh lines 328-601. Two guards on the read:
+    CAST_TRANSCRIPT_MAX_BYTES (default 512 MB) bounds memory and pathological files,
+    and the hook deadline bounds time. Either one leaves cost, input/output tokens and
+    model NULL; cache tokens keep the payload's values; no partial transcript sum is
+    recorded. Enrichment targets the SAME row stage 0 closed.
     """
     if not ctx.db_present:
         return
@@ -1433,9 +1450,10 @@ def stage2_transcript_cost(ctx: Ctx) -> None:
     try:
         transcript_path = (transcript_path or "").strip()
         try:
-            _max_bytes = int(os.environ.get("CAST_TRANSCRIPT_MAX_BYTES", "20971520") or "20971520")
+            _max_bytes = int(os.environ.get("CAST_TRANSCRIPT_MAX_BYTES")
+                             or _TRANSCRIPT_MAX_BYTES_DEFAULT)
         except (ValueError, TypeError):
-            _max_bytes = 20971520
+            _max_bytes = _TRANSCRIPT_MAX_BYTES_DEFAULT
         _tfd = _open_nofollow_regular(transcript_path) if transcript_path else -1
         _transcript_size = os.fstat(_tfd).st_size if _tfd >= 0 else 0
         _transcript_oversized = _transcript_size > _max_bytes
@@ -1443,9 +1461,9 @@ def stage2_transcript_cost(ctx: Ctx) -> None:
             os.close(_tfd)
             _tfd = -1
             # Oversized transcript — SKIP the full line-by-line read. This hook is async
-            # with a hard timeout; iterating a multi-MB .jsonl risks a kill mid-read that
-            # strands the row 'running'. Fall back to the payload's cache tokens (already
-            # in cache_read / cache_create); input/output tokens and cost_usd stay NULL.
+            # with a hard timeout, and a file this large is pathological. Fall back to the
+            # payload's cache tokens (already in cache_read / cache_create); input/output
+            # tokens and cost_usd stay NULL.
             # Honest degradation over a silently wrong cost — one log line records it.
             if log_hook_failure:
                 log_hook_failure(
@@ -1469,14 +1487,21 @@ def stage2_transcript_cost(ctx: Ctx) -> None:
             _recov_text = ""
             _recov_tool = None
 
+            _timed = _transcript_size > _TRANSCRIPT_TIMED_ABOVE_BYTES
             _fd, _tfd = _tfd, -1  # fdopen takes ownership of the fd
             with os.fdopen(_fd, "r", errors="replace") as f:
-                for raw_line in f:
+                for raw_line in iter(lambda: f.readline(_TRANSCRIPT_LINE_MAX_CHARS), ""):
+                    if _timed and _remaining() < _TRANSCRIPT_READ_RESERVE_S:
+                        raise _TranscriptUnusable("deadline")
+                    if len(raw_line) >= _TRANSCRIPT_LINE_MAX_CHARS and not raw_line.endswith("\n"):
+                        raise _TranscriptUnusable("line_too_long")
                     raw_line = raw_line.strip()
                     if not raw_line:
                         continue
                     try:
                         obj = json.loads(raw_line)
+                    except MemoryError:
+                        raise _TranscriptUnusable("memory")
                     except Exception:
                         continue
                     if not isinstance(obj, dict):
@@ -1596,6 +1621,19 @@ def stage2_transcript_cost(ctx: Ctx) -> None:
                         sess,
                     )
             # No transcript path at all — silent NULL (common for agents dispatched without agent_id)
+    except _TranscriptUnusable as _tu:
+        # Same outcome as oversized. The raise skipped response recovery (the last
+        # text seen is not the last turn) and the totals; only model was set mid-read.
+        transcript_model = None
+        if log_hook_failure:
+            _stage = "deadline" if _tu.args[0] == "deadline" else "unusable"
+            log_hook_failure(
+                f"cast-subagent-stop-hook:cost_transcript_{_stage}",
+                0,
+                f"read of a {_transcript_size}-byte transcript stopped ({_tu.args[0]}); "
+                f"cost fields partial (payload cache tokens only): {transcript_path}",
+                sess,
+            )
     except Exception as _ce:
         cost_usd = None
         if log_hook_failure:

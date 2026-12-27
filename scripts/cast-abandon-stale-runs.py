@@ -95,10 +95,9 @@ SESSION_CRASH_HOURS = int(os.environ.get('CAST_SESSION_CRASH_HOURS', '4'))
 LOG_PATH = os.path.expanduser('~/.claude/logs/cast-abandon-stale-runs.log')
 
 # --- Recovery config (C4: partial-response backfill) ---
-# Mirrors cast_subagent_stop.py's own 20MB CAST_TRANSCRIPT_MAX_BYTES guard —
-# NEVER moved or loosened; it protects this best-effort read from a multi-GB
-# transcript inside an unattended launchd job. Same env var name so a single
-# override tunes both the hook and this reaper consistently.
+# Same env var as cast_subagent_stop.py's CAST_TRANSCRIPT_MAX_BYTES, so one
+# override tunes both, but a smaller default on purpose (the hook's is 512 MB):
+# this reader loads the whole file into memory inside an unattended launchd job.
 TRANSCRIPT_MAX_BYTES = int(os.environ.get('CAST_TRANSCRIPT_MAX_BYTES', '20971520') or '20971520')
 RECOVERED_TEXT_MAX_CHARS = 20000
 # Any `response` starting with this literal is a "no real response" marker —

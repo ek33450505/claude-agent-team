@@ -13,7 +13,7 @@ repo: {{repository directory name}}
 ## KICKOFF
 The user started this redraft with /redraft and is continuing it.
 1. Read `{{absolute path to the redraft SKILL.md}}`, above all its Hard stops.
-2. In `{{absolute path to PROGRESS.md}}`, read START HERE, "Must not break" and "Decisions and approvals".
+2. In `{{absolute path to PROGRESS.md}}`, read START HERE, the ticked checkpoints, "Must not break" and "Decisions and approvals".
 3. Run its Verify commands, then do its next action. Do not restart finished checkpoints.
 
 ## State

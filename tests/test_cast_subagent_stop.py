@@ -4329,6 +4329,159 @@ class TestUnreadableTranscriptFailsClosed(_HandbackTranscriptMixin, _IsolatedDbP
         self.assertEqual((ctx.gate_match, ctx.gate_reason), ('', ''))
 
 
+class TestStage2TranscriptSizeAndDeadline(_IsolatedDbPathTestCase):
+    """Screenshot-heavy transcripts (20-290 MB of base64) must still be priced.
+    The size cap bounds memory/pathology; the hook deadline bounds time, and a
+    read stopped by it records nothing transcript-derived (never a partial sum).
+    """
+
+    def setUp(self):
+        super().setUp()
+        self._orig_max = os.environ.pop('CAST_TRANSCRIPT_MAX_BYTES', None)
+        self.db = os.path.join(self._tmpdir, 'cast.db')
+        os.environ['CAST_DB_PATH'] = self.db
+        conn = sqlite3.connect(self.db)
+        conn.execute(
+            'CREATE TABLE agent_runs (id INTEGER PRIMARY KEY, agent TEXT, session_id TEXT, '
+            'status TEXT, started_at TEXT, ended_at TEXT, agent_id TEXT, cost_usd REAL, '
+            'input_tokens INTEGER, output_tokens INTEGER, model TEXT, '
+            'cache_read_input_tokens INTEGER, cache_creation_input_tokens INTEGER)')
+        conn.execute("INSERT INTO agent_runs (id, agent, session_id, status, started_at, agent_id) "
+                     "VALUES (1, 'frontend-qa', 'sess1', 'running', '2026-01-01T10:00:00Z', 'a1')")
+        conn.commit()
+        conn.close()
+
+    def tearDown(self):
+        if self._orig_max is None:
+            os.environ.pop('CAST_TRANSCRIPT_MAX_BYTES', None)
+        else:
+            os.environ['CAST_TRANSCRIPT_MAX_BYTES'] = self._orig_max
+        super().tearDown()
+
+    def _write_transcript(self, picture_bytes):
+        tdir = os.path.join(self._tmpdir, '.claude', 'projects', 'proj', 'sess1', 'subagents')
+        os.makedirs(tdir)
+
+        def assistant(msg_id, content):
+            return {'type': 'assistant', 'requestId': 'req-' + msg_id, 'message': {
+                'id': msg_id, 'role': 'assistant', 'model': 'claude-sonnet-4-5',
+                'usage': {'input_tokens': 1000, 'output_tokens': 500}, 'content': content}}
+
+        lines = [
+            assistant('m1', [{'type': 'tool_use', 'id': 't1', 'name': 'Edit',
+                              'input': {'file_path': '/x/app.py'}}]),
+            {'type': 'user', 'message': {'role': 'user', 'content': [
+                {'type': 'image', 'source': {'type': 'base64', 'data': 'A' * picture_bytes}}]}},
+            assistant('m2', [{'type': 'text', 'text': 'final answer'}]),
+        ]
+        path = os.path.join(tdir, 'agent-a1.jsonl')
+        with open(path, 'w') as f:
+            for line in lines:
+                f.write(json.dumps(line) + '\n')
+        return path
+
+    def _run_stage2(self, remaining=None, tool_uses=0, cache_read=0):
+        ctx = css.Ctx()
+        ctx.db_present = True
+        ctx.db_path = self.db
+        ctx.agent_name = 'frontend-qa'
+        ctx.agent_id = 'a1'
+        ctx.session_id = 'sess1'
+        ctx.ts_iso = '2026-01-01T10:05:00Z'
+        ctx.db_status = 'DONE'
+        ctx.fast_row_id = 1
+        ctx.data = {}
+        ctx.tool_uses = tool_uses
+        ctx.cache_read = cache_read
+        log = mock.Mock()
+        no_git = mock.Mock(returncode=1, stdout='')
+        with mock.patch.object(css, 'log_hook_failure', log), \
+                mock.patch.object(css, '_git_safe_run', return_value=no_git), \
+                mock.patch.object(css, '_remaining', remaining or (lambda: float('inf'))):
+            css.stage2_transcript_cost(ctx)
+        conn = sqlite3.connect(self.db)
+        conn.row_factory = sqlite3.Row
+        row = dict(conn.execute('SELECT * FROM agent_runs WHERE id=1').fetchone())
+        conn.close()
+        return ctx, row, [c.args[0] for c in log.call_args_list]
+
+    def _assert_fully_recorded(self, row):
+        self.assertEqual(row['status'], 'DONE')
+        self.assertEqual((row['input_tokens'], row['output_tokens']), (2000, 1000))
+        self.assertGreater(row['cost_usd'], 0)
+        self.assertEqual(row['model'], 'claude-sonnet-4-5')
+        self.assertEqual(row['tool_uses'], 1)
+        self.assertIn('final answer', row['response'])
+        self.assertEqual(json.loads(row['files']), ['/x/app.py'])
+        self.assertIsNotNone(row['file_class'])
+
+    def _assert_nothing_from_transcript(self, ctx, row):
+        self.assertEqual(row['status'], 'DONE')
+        # Payload values survive, exactly as in the oversized branch.
+        self.assertEqual((row['tool_uses'], row['cache_read_input_tokens']), (7, 42))
+        for col in ('cost_usd', 'input_tokens', 'output_tokens', 'model', 'response',
+                    'files', 'file_class'):
+            self.assertIsNone(row[col], col)
+        self.assertEqual(ctx.response_text, '')
+
+    def test_transcript_over_20mb_is_priced_with_default_settings(self):
+        path = self._write_transcript(21 * 1024 * 1024)
+        self.assertGreater(os.path.getsize(path), 20971520)
+        _, row, logged = self._run_stage2()
+        self._assert_fully_recorded(row)
+        self.assertEqual(logged, [])
+
+    def test_garbage_cap_env_falls_back_to_the_new_default(self):
+        self._write_transcript(21 * 1024 * 1024)
+        os.environ['CAST_TRANSCRIPT_MAX_BYTES'] = 'garbage'
+        _, row, _logged = self._run_stage2()
+        self._assert_fully_recorded(row)
+
+    def test_small_transcript_is_priced_with_no_time_left(self):
+        self._write_transcript(10)
+        _, row, logged = self._run_stage2(lambda: 0.0)
+        self._assert_fully_recorded(row)
+        self.assertEqual(logged, [])
+
+    def test_read_stopped_by_deadline_writes_no_partial_totals(self):
+        self._write_transcript(10)
+        reads = iter([100.0, 100.0])
+        with mock.patch.object(css, '_TRANSCRIPT_TIMED_ABOVE_BYTES', 0):
+            ctx, row, logged = self._run_stage2(lambda: next(reads, 1.0), tool_uses=7, cache_read=42)
+        self._assert_nothing_from_transcript(ctx, row)
+        self.assertEqual(logged, ['cast-subagent-stop-hook:cost_transcript_deadline'])
+
+    def test_overlong_line_makes_the_whole_transcript_unusable(self):
+        self._write_transcript(5000)
+        with mock.patch.object(css, '_TRANSCRIPT_LINE_MAX_CHARS', 1000):
+            ctx, row, logged = self._run_stage2(tool_uses=7, cache_read=42)
+        self._assert_nothing_from_transcript(ctx, row)
+        self.assertEqual(logged, ['cast-subagent-stop-hook:cost_transcript_unusable'])
+
+    def test_last_line_without_newline_under_the_cap_is_still_read(self):
+        path = self._write_transcript(10)
+        with open(path, 'rb+') as f:
+            f.truncate(os.path.getsize(path) - 1)
+        with mock.patch.object(css, '_TRANSCRIPT_LINE_MAX_CHARS', 1000):
+            _, row, logged = self._run_stage2()
+        self._assert_fully_recorded(row)
+        self.assertEqual(logged, [])
+
+    def test_memory_error_while_parsing_records_no_partial_totals(self):
+        self._write_transcript(10)
+        real_loads = json.loads
+
+        def loads(text, *args, **kwargs):
+            if 'final answer' in text:
+                raise MemoryError()
+            return real_loads(text, *args, **kwargs)
+
+        with mock.patch.object(css.json, 'loads', side_effect=loads):
+            ctx, row, logged = self._run_stage2(tool_uses=7, cache_read=42)
+        self._assert_nothing_from_transcript(ctx, row)
+        self.assertEqual(logged, ['cast-subagent-stop-hook:cost_transcript_unusable'])
+
+
 if __name__ == '__main__':
     unittest.main()
 
