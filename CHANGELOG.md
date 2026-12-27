@@ -4,6 +4,8 @@ All notable changes to CAST are documented here. This project adheres to [Keep a
 
 ## [Unreleased]
 
+## [10.14.0] — 2026-12-27
+
 ### Fixed
 - **Agents that look at screenshots are now recorded in full.** The SubagentStop hook skipped every transcript over 20 MB, and
   pictures push transcripts well past that. Those runs had no cost, model, token counts, file list or recovered response. The
